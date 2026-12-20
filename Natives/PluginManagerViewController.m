@@ -1,6 +1,7 @@
 // Plugin manager for the standalone Minecraft (Paper) server UI.
 // GPL-3.0; see LICENSE in the repository root.
 #import "PluginManagerViewController.h"
+#import "ServerTheme.h"
 #import <CommonCrypto/CommonDigest.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
@@ -18,7 +19,9 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"プラグイン";
-    self.view.backgroundColor = [UIColor colorWithRed:0.05 green:0.09 blue:0.07 alpha:1];
+    self.view.backgroundColor = MCBackgroundColor();
+    self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    self.navigationController.navigationBar.tintColor = MCAccentColor();
     self.tableView.backgroundColor = self.view.backgroundColor;
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc]
         initWithTitle:@"jarを取り込む" style:UIBarButtonItemStylePlain

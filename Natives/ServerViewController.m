@@ -1,40 +1,47 @@
 // Standalone Minecraft (Paper) server UI for this fork of Amethyst-iOS.
+// Home tab: status card, connection card, quick actions.
 // GPL-3.0; see LICENSE in the repository root.
 #import "ServerViewController.h"
-#import "PluginManagerViewController.h"
+#import "ServerTheme.h"
+#import "ServerState.h"
+#import "ServerTabBarController.h"
 #import "JavaGUIViewController.h"
 #import "utils.h"
 #import <CommonCrypto/CommonDigest.h>
-#import <arpa/inet.h>
-#import <ifaddrs.h>
-#import <net/if.h>
+#import <mach/mach.h>
 #include <stdlib.h>
 #include <unistd.h>
 
 @interface ServerViewController () <NSURLSessionDownloadDelegate>
+@property(nonatomic) UILabel *serverNameLabel;
+@property(nonatomic) UILabel *badgeLabel;
+@property(nonatomic) UIView *statusDot;
+@property(nonatomic) UILabel *stateLabel;
+@property(nonatomic) UILabel *versionLabel;
 @property(nonatomic) UILabel *statusLabel;
-@property(nonatomic) UILabel *lanLabel;
+@property(nonatomic) UILabel *uptimeLabel;
+@property(nonatomic) UILabel *cpuLabel;
+@property(nonatomic) UILabel *memoryLabel;
+@property(nonatomic) UILabel *lanValueLabel;
+@property(nonatomic) UILabel *playitValueLabel;
+@property(nonatomic) UILabel *playitLabel;
 @property(nonatomic) UIButton *versionButton;
 @property(nonatomic) UIButton *downloadButton;
 @property(nonatomic) UIButton *startButton;
+@property(nonatomic) UIButton *stopButton;
 @property(nonatomic) UIButton *playitButton;
-@property(nonatomic) UILabel *playitLabel;
 @property(nonatomic) UIProgressView *progressView;
 @property(nonatomic) NSArray<NSString *> *versions;
 @property(nonatomic) NSString *selectedVersion;
 @property(nonatomic) NSURLSessionDownloadTask *downloadTask;
 @property(nonatomic) NSString *expectedSHA256;
 @property(nonatomic) NSString *pendingJarName;
+@property(nonatomic) NSTimer *statsTimer;
 @end
 
 @implementation ServerViewController
 
-- (NSString *)serverDir {
-    NSString *dir = [NSString stringWithFormat:@"%s/server", getenv("AME_HOME")];
-    [NSFileManager.defaultManager createDirectoryAtPath:dir
-        withIntermediateDirectories:YES attributes:nil error:nil];
-    return dir;
-}
+- (NSString *)serverDir { return MCServerDir(); }
 
 - (NSString *)jarPathForVersion:(NSString *)version {
     // Keep the "-26." marker so JavaLauncher enforces Java 25 for Paper 26.x.
@@ -42,54 +49,63 @@
         [NSString stringWithFormat:@"paper-%@.jar", version]];
 }
 
-- (NSString *)lanAddress {
-    struct ifaddrs *interfaces = NULL;
-    NSString *address = nil;
-    if (getifaddrs(&interfaces) == 0) {
-        for (struct ifaddrs *ptr = interfaces; ptr; ptr = ptr->ifa_next) {
-            if (ptr->ifa_addr && ptr->ifa_addr->sa_family == AF_INET &&
-                (ptr->ifa_flags & IFF_UP) && !(ptr->ifa_flags & IFF_LOOPBACK)) {
-                char buf[INET_ADDRSTRLEN];
-                struct sockaddr_in *sin = (struct sockaddr_in *)ptr->ifa_addr;
-                if (inet_ntop(AF_INET, &sin->sin_addr, buf, sizeof(buf))) {
-                    address = @(buf);
-                    if ([@(ptr->ifa_name) isEqualToString:@"en0"]) break;
-                }
-            }
-        }
-        freeifaddrs(interfaces);
-    }
-    return address;
+- (NSString *)lanAddress { return MCLANAddress(); }
+
+#pragma mark - Layout helpers
+
+- (UIStackView *)stack:(NSArray<UIView *> *)views spacing:(CGFloat)spacing {
+    UIStackView *s = [[UIStackView alloc] initWithArrangedSubviews:views];
+    s.axis = UILayoutConstraintAxisVertical;
+    s.spacing = spacing;
+    s.translatesAutoresizingMaskIntoConstraints = NO;
+    return s;
 }
 
-- (UIButton *)makeButton:(NSString *)title color:(UIColor *)color action:(SEL)action {
-    UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
-    [b setTitle:title forState:UIControlStateNormal];
-    [b setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-    b.titleLabel.font = [UIFont boldSystemFontOfSize:18];
-    b.backgroundColor = color;
-    b.layer.cornerRadius = 14;
-    b.translatesAutoresizingMaskIntoConstraints = NO;
-    [b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
-    [b.heightAnchor constraintEqualToConstant:56].active = YES;
+- (UIStackView *)row:(NSArray<UIView *> *)views spacing:(CGFloat)spacing {
+    UIStackView *s = [[UIStackView alloc] initWithArrangedSubviews:views];
+    s.axis = UILayoutConstraintAxisHorizontal;
+    s.spacing = spacing;
+    s.alignment = UIStackViewAlignmentCenter;
+    s.translatesAutoresizingMaskIntoConstraints = NO;
+    return s;
+}
+
+- (UIView *)cardWithContent:(UIView *)content {
+    UIView *card = MCMakeCard();
+    [card addSubview:content];
+    [NSLayoutConstraint activateConstraints:@[
+        [content.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16],
+        [content.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16],
+        [content.topAnchor constraintEqualToAnchor:card.topAnchor constant:16],
+        [content.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-16],
+    ]];
+    return card;
+}
+
+- (UIView *)statColumn:(NSString *)title value:(UILabel *)value {
+    UILabel *t = MCMakeLabel(title, 11, UIFontWeightSemibold, MCTextSecondaryColor());
+    t.textAlignment = NSTextAlignmentCenter;
+    value.textAlignment = NSTextAlignmentCenter;
+    return [self stack:@[t, value] spacing:2];
+}
+
+- (UIButton *)quickButton:(NSString *)title symbol:(NSString *)symbol action:(SEL)action {
+    UIButton *b = MCMakeCompactButton(title, symbol, MCCardColor(), MCTextPrimaryColor(), self, action);
+    b.layer.borderWidth = 1;
+    b.layer.borderColor = MCCardBorderColor().CGColor;
+    [b.heightAnchor constraintEqualToConstant:64].active = YES;
     return b;
 }
 
-- (UILabel *)makeLabel:(NSString *)text size:(CGFloat)size bold:(BOOL)bold {
-    UILabel *l = [[UILabel alloc] init];
-    l.text = text;
-    l.textColor = UIColor.whiteColor;
-    l.font = bold ? [UIFont boldSystemFontOfSize:size] : [UIFont systemFontOfSize:size];
-    l.numberOfLines = 0;
-    l.textAlignment = NSTextAlignmentCenter;
-    l.translatesAutoresizingMaskIntoConstraints = NO;
-    return l;
-}
+#pragma mark - Lifecycle
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor = [UIColor colorWithRed:0.05 green:0.09 blue:0.07 alpha:1];
-    UIApplication.sharedApplication.idleTimerDisabled = YES;
+    self.view.backgroundColor = MCBackgroundColor();
+    self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    BOOL keepAwake = [[NSUserDefaults standardUserDefaults] objectForKey:@"mcserver.keepAwake"]
+        ? [[NSUserDefaults standardUserDefaults] boolForKey:@"mcserver.keepAwake"] : YES;
+    UIApplication.sharedApplication.idleTimerDisabled = keepAwake;
 
     self.versions = @[@"1.21.11", @"1.21.4", @"26.2"];
     self.selectedVersion = [[NSUserDefaults standardUserDefaults] stringForKey:@"mcserver.version"] ?: @"1.21.11";
@@ -101,58 +117,119 @@
     }
     if (![self.versions containsObject:self.selectedVersion]) self.selectedVersion = @"1.21.11";
 
-    UILabel *title = [self makeLabel:@"マイクラサーバー" size:34 bold:YES];
-    UILabel *subtitle = [self makeLabel:@"PaperサーバーをこのiPhoneで起動（前面表示中のみ稼働）" size:14 bold:NO];
-    subtitle.textColor = [UIColor colorWithWhite:0.75 alpha:1];
+    // Header
+    UILabel *builder = MCMakeLabel(@"Minecraft Server Builder", 13, UIFontWeightBold, MCAccentColor());
+    self.serverNameLabel = MCMakeLabel(@"マイクラサーバー", 26, UIFontWeightBold, MCTextPrimaryColor());
+    self.badgeLabel = MCMakeLabel(@"停止中", 12, UIFontWeightBold, MCTextSecondaryColor());
+    self.badgeLabel.backgroundColor = MCCardColor();
+    self.badgeLabel.layer.cornerRadius = 10;
+    self.badgeLabel.layer.masksToBounds = YES;
+    self.badgeLabel.textAlignment = NSTextAlignmentCenter;
+    [self.badgeLabel.widthAnchor constraintGreaterThanOrEqualToConstant:64].active = YES;
+    [self.badgeLabel.heightAnchor constraintEqualToConstant:24].active = YES;
+    UIButton *settingsButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [settingsButton setImage:[UIImage systemImageNamed:@"gearshape.fill"] forState:UIControlStateNormal];
+    settingsButton.tintColor = MCTextSecondaryColor();
+    [settingsButton addTarget:self action:@selector(openSettings) forControlEvents:UIControlEventTouchUpInside];
+    [settingsButton.widthAnchor constraintEqualToConstant:36].active = YES;
+    [settingsButton.heightAnchor constraintEqualToConstant:36].active = YES;
+    UIStackView *headerText = [self stack:@[builder, self.serverNameLabel] spacing:2];
+    UIStackView *header = [self row:@[headerText, self.badgeLabel, settingsButton] spacing:10];
+    header.alignment = UIStackViewAlignmentCenter;
 
-    self.versionButton = [self makeButton:@"" color:[UIColor colorWithWhite:0.18 alpha:1]
-        action:@selector(selectVersion)];
-    self.downloadButton = [self makeButton:@"Paperをダウンロード / 更新"
-        color:[UIColor colorWithRed:0.15 green:0.45 blue:0.25 alpha:1]
-        action:@selector(downloadPaper)];
-    self.startButton = [self makeButton:@"サーバー起動"
-        color:[UIColor colorWithRed:0.20 green:0.65 blue:0.30 alpha:1]
-        action:@selector(startServer)];
-    self.playitButton = [self makeButton:@""
-        color:[UIColor colorWithRed:0.35 green:0.25 blue:0.55 alpha:1]
-        action:@selector(togglePlayit)];
-    UIButton *pluginsButton = [self makeButton:@"プラグイン管理"
-        color:[UIColor colorWithRed:0.15 green:0.35 blue:0.50 alpha:1]
-        action:@selector(openPlugins)];
-    UIButton *stopButton = [self makeButton:@"停止（アプリを終了）"
-        color:[UIColor colorWithRed:0.55 green:0.20 blue:0.20 alpha:1]
-        action:@selector(stopServer)];
+    // Main card
+    self.statusDot = [[UIView alloc] init];
+    self.statusDot.backgroundColor = MCTextSecondaryColor();
+    self.statusDot.layer.cornerRadius = 5;
+    self.statusDot.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.statusDot.widthAnchor constraintEqualToConstant:10].active = YES;
+    [self.statusDot.heightAnchor constraintEqualToConstant:10].active = YES;
+    self.stateLabel = MCMakeLabel(@"停止中", 17, UIFontWeightBold, MCTextPrimaryColor());
+    UIStackView *stateRow = [self row:@[self.statusDot, self.stateLabel] spacing:8];
 
+    self.versionLabel = MCMakeLabel(@"", 15, UIFontWeightSemibold, MCTextPrimaryColor());
+    self.versionButton = MCMakeCompactButton(@"変更", @"arrow.left.arrow.right",
+        MCCardBorderColor(), MCTextPrimaryColor(), self, @selector(selectVersion));
+    [self.versionButton.widthAnchor constraintEqualToConstant:92].active = YES;
+    UIStackView *versionRow = [self row:@[self.versionLabel, self.versionButton] spacing:10];
+
+    self.downloadButton = MCMakeCompactButton(@"Paperをダウンロード / 更新", @"arrow.down.circle.fill",
+        MCAccentDimColor(), MCAccentColor(), self, @selector(downloadPaper));
     self.progressView = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
     self.progressView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.progressView.progressTintColor = MCAccentColor();
     self.progressView.hidden = YES;
+    self.statusLabel = MCMakeLabel(@"", 13, UIFontWeightRegular, MCTextSecondaryColor());
+    self.statusLabel.numberOfLines = 0;
 
-    self.statusLabel = [self makeLabel:@"" size:15 bold:NO];
-    self.lanLabel = [self makeLabel:@"" size:17 bold:YES];
-    self.lanLabel.userInteractionEnabled = YES;
-    [self.lanLabel addGestureRecognizer:[[UITapGestureRecognizer alloc]
-        initWithTarget:self action:@selector(copyLANAddress)]];
+    self.startButton = MCMakeCompactButton(@"起動", @"play.fill",
+        MCAccentColor(), UIColor.blackColor, self, @selector(startServer));
+    self.stopButton = MCMakeCompactButton(@"停止", @"stop.fill",
+        [MCDangerColor() colorWithAlphaComponent:0.18], MCDangerColor(), self, @selector(stopServer));
+    UIStackView *powerRow = [self row:@[self.startButton, self.stopButton] spacing:10];
+    powerRow.distribution = UIStackViewDistributionFillEqually;
 
-    self.playitLabel = [self makeLabel:@"" size:13 bold:NO];
-    self.playitLabel.textColor = [UIColor colorWithRed:0.75 green:0.85 blue:1 alpha:1];
+    self.uptimeLabel = MCMakeLabel(@"--:--:--", 16, UIFontWeightBold, MCTextPrimaryColor());
+    self.cpuLabel = MCMakeLabel(@"--%", 16, UIFontWeightBold, MCTextPrimaryColor());
+    self.memoryLabel = MCMakeLabel(@"-- MB", 16, UIFontWeightBold, MCTextPrimaryColor());
+    UIStackView *statsRow = [self row:@[
+        [self statColumn:@"稼働時間" value:self.uptimeLabel],
+        [self statColumn:@"CPU使用率" value:self.cpuLabel],
+        [self statColumn:@"メモリ" value:self.memoryLabel]] spacing:8];
+    statsRow.distribution = UIStackViewDistributionFillEqually;
 
-    UILabel *note = [self makeLabel:
-        @"参加方法: 同じWi-FiのJava版から上のアドレスで接続\n"
-         "playit有効時は公式プラグインがJVM内で動き、公開アドレスがコンソールに出ます\n"
-         "初回はコンソールのclaimリンクを開いてplayit.ggアカウントと連携してください\n"
-         "JIT有効化（StikDebug）＋開発証明書系の署名が必要です\n"
-         "Based on Amethyst-iOS (GPL-3.0)" size:12 bold:NO];
-    note.textColor = [UIColor colorWithWhite:0.6 alpha:1];
+    UIView *mainCard = [self cardWithContent:[self stack:@[
+        stateRow, versionRow, self.downloadButton, self.progressView,
+        self.statusLabel, powerRow, statsRow] spacing:14]];
 
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[
-        title, subtitle, self.versionButton, self.downloadButton,
-        self.progressView, self.playitButton, pluginsButton, self.startButton, stopButton,
-        self.statusLabel, self.lanLabel, self.playitLabel, note]];
-    stack.axis = UILayoutConstraintAxisVertical;
-    stack.spacing = 16;
-    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    // Connection card
+    UILabel *connTitle = MCMakeSectionLabel(@"接続情報");
+    self.lanValueLabel = MCMakeLabel(@"", 15, UIFontWeightSemibold, MCTextPrimaryColor());
+    UIButton *copyLAN = MCMakeCompactButton(@"コピー", @"doc.on.doc",
+        MCCardBorderColor(), MCTextPrimaryColor(), self, @selector(copyLANAddress));
+    [copyLAN.widthAnchor constraintEqualToConstant:96].active = YES;
+    UILabel *lanTitle = MCMakeLabel(@"LAN", 12, UIFontWeightSemibold, MCTextSecondaryColor());
+    UIStackView *lanRow = [self row:@[[self stack:@[lanTitle, self.lanValueLabel] spacing:2], copyLAN] spacing:10];
+
+    self.playitValueLabel = MCMakeLabel(@"", 15, UIFontWeightSemibold, MCTextPrimaryColor());
+    self.playitValueLabel.numberOfLines = 0;
+    UIButton *copyPlayit = MCMakeCompactButton(@"コピー", @"doc.on.doc",
+        MCCardBorderColor(), MCTextPrimaryColor(), self, @selector(copyPlayitAddress));
+    [copyPlayit.widthAnchor constraintEqualToConstant:96].active = YES;
+    UILabel *playitTitle = MCMakeLabel(@"Playit.gg 公開アドレス", 12, UIFontWeightSemibold, MCTextSecondaryColor());
+    UIStackView *playitRow = [self row:@[[self stack:@[playitTitle, self.playitValueLabel] spacing:2], copyPlayit] spacing:10];
+
+    self.playitButton = MCMakeCompactButton(@"", @"globe",
+        MCCardBorderColor(), MCTextPrimaryColor(), self, @selector(togglePlayit));
+    self.playitLabel = MCMakeLabel(@"", 12, UIFontWeightRegular, MCTextSecondaryColor());
+    self.playitLabel.numberOfLines = 0;
+    UIView *connCard = [self cardWithContent:[self stack:@[
+        connTitle, lanRow, playitRow, self.playitButton, self.playitLabel] spacing:12]];
+
+    // Quick actions
+    UILabel *quickTitle = MCMakeSectionLabel(@"クイック操作");
+    UIStackView *quickRow1 = [self row:@[
+        [self quickButton:@"コンソール" symbol:@"terminal.fill" action:@selector(openConsole)],
+        [self quickButton:@"プラグイン" symbol:@"puzzlepiece.extension.fill" action:@selector(openPluginsQuick)],
+        [self quickButton:@"ファイル" symbol:@"folder.fill" action:@selector(openFiles)]] spacing:10];
+    quickRow1.distribution = UIStackViewDistributionFillEqually;
+    UIStackView *quickRow2 = [self row:@[
+        [self quickButton:@"ワールド" symbol:@"globe.asia.australia.fill" action:@selector(openWorlds)],
+        [self quickButton:@"バックアップ" symbol:@"archivebox.fill" action:@selector(openBackups)],
+        [self quickButton:@"プレイヤー" symbol:@"person.2.fill" action:@selector(openPlayers)]] spacing:10];
+    quickRow2.distribution = UIStackViewDistributionFillEqually;
+
+    UILabel *note = MCMakeLabel(
+        @"前面表示中のみ稼働します。playit初回はコンソールのclaimリンクを"
+         "PC等の別端末で開いて連携してください（アプリを離れるとサーバーが止まります）。\n"
+         "JIT有効化（StikDebug）＋開発証明書系の署名が必要です。\n"
+         "Based on Amethyst-iOS (GPL-3.0)", 12, UIFontWeightRegular, MCTextSecondaryColor());
+    note.numberOfLines = 0;
+
+    UIStackView *stack = [self stack:@[header, mainCard, connCard, quickTitle, quickRow1, quickRow2, note] spacing:16];
     UIScrollView *scroll = [[UIScrollView alloc] init];
     scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    scroll.alwaysBounceVertical = YES;
     [self.view addSubview:scroll];
     [scroll addSubview:stack];
     [NSLayoutConstraint activateConstraints:@[
@@ -160,43 +237,160 @@
         [scroll.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
         [scroll.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
         [scroll.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor],
-        [stack.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor constant:24],
-        [stack.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-24],
-        [stack.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:24],
-        [stack.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-24],
-        [stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-48],
+        [stack.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor constant:16],
+        [stack.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-16],
+        [stack.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:16],
+        [stack.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-16],
+        [stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-32],
     ]];
+
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(refreshStatus)
+        name:MCServerStateChangedNotification object:nil];
     [self refreshStatus];
+    [self updateStats];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+    [self.navigationController setNavigationBarHidden:YES animated:animated];
+    NSString *stored = [[NSUserDefaults standardUserDefaults] stringForKey:@"mcserver.version"];
+    if (stored && [self.versions containsObject:stored]) self.selectedVersion = stored;
     [self refreshStatus];
+    [self.statsTimer invalidate];
+    self.statsTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 target:self
+        selector:@selector(updateStats) userInfo:nil repeats:YES];
 }
 
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    [self.statsTimer invalidate];
+    self.statsTimer = nil;
+}
+
+#pragma mark - Status / stats
+
 - (void)refreshStatus {
-    [self.versionButton setTitle:[NSString stringWithFormat:@"Paper %@（タップで変更）", self.selectedVersion]
-        forState:UIControlStateNormal];
+    ServerState *state = ServerState.shared;
+    NSString *name = [[NSUserDefaults standardUserDefaults] stringForKey:@"mcserver.name"];
+    self.serverNameLabel.text = name.length ? name : @"マイクラサーバー";
+    self.versionLabel.text = [NSString stringWithFormat:@"Paper %@", self.selectedVersion];
     NSString *jar = [self jarPathForVersion:self.selectedVersion];
     BOOL exists = [NSFileManager.defaultManager fileExistsAtPath:jar];
-    self.statusLabel.text = exists
-        ? [NSString stringWithFormat:@"Paper %@ ダウンロード済み。起動できます", self.selectedVersion]
-        : [NSString stringWithFormat:@"Paper %@ は未ダウンロードです", self.selectedVersion];
+    if (!state.jvmStarted) {
+        self.statusLabel.text = exists
+            ? [NSString stringWithFormat:@"Paper %@ ダウンロード済み。起動できます", self.selectedVersion]
+            : [NSString stringWithFormat:@"Paper %@ は未ダウンロードです", self.selectedVersion];
+    }
+    NSString *badge = state.serverReady ? @"稼働中" : (state.jvmStarted ? @"起動中" : @"停止中");
+    self.badgeLabel.text = badge;
+    self.stateLabel.text = state.serverReady ? @"サーバー稼働中"
+        : (state.jvmStarted ? @"サーバー起動中…" : @"サーバー停止中");
+    UIColor *dot = state.serverReady ? MCAccentColor()
+        : (state.jvmStarted ? MCWarningColor() : MCTextSecondaryColor());
+    [UIView animateWithDuration:0.25 animations:^{ self.statusDot.backgroundColor = dot; }];
+    self.badgeLabel.textColor = state.serverReady ? MCAccentColor() : MCTextSecondaryColor();
+    [self.startButton setTitle:state.jvmStarted ? @"コンソール" : @"起動" forState:UIControlStateNormal];
+
     NSString *ip = [self lanAddress];
-    self.lanLabel.text = ip
-        ? [NSString stringWithFormat:@"LANアドレス: %@:25565（タップでコピー）", ip]
-        : @"LANアドレス: Wi-Fi未接続";
+    self.lanValueLabel.text = ip ? [NSString stringWithFormat:@"%@:25565", ip] : @"Wi-Fi未接続";
+    if (state.playitAddress.length) {
+        self.playitValueLabel.text = state.playitAddress;
+    } else if (state.claimURL.length) {
+        self.playitValueLabel.text = @"claim待ち（コンソールのリンクを開く）";
+    } else {
+        self.playitValueLabel.text = [self playitEnabled] ? @"未取得（起動後に表示）" : @"無効";
+    }
     BOOL playit = [self playitEnabled];
-    [self.playitButton setTitle:playit
-        ? @"playit.gg公開: ON（タップでOFF）"
-        : @"playit.gg公開: OFF（タップでON）"
+    [self.playitButton setTitle:playit ? @"playit.gg公開: ON" : @"playit.gg公開: OFF"
         forState:UIControlStateNormal];
     BOOL pluginExists = [NSFileManager.defaultManager fileExistsAtPath:[self playitPluginPath]];
     self.playitLabel.text = !playit
         ? @"playit: 無効（LAN内のみ）"
         : pluginExists
-            ? @"playit: 公式プラグイン導入済み。起動後コンソールに公開アドレス／claimリンクが出ます"
+            ? @"playit: 公式プラグイン導入済み。公開アドレス／claimリンクはコンソールに出ます"
             : @"playit: 起動時に公式プラグイン（v0.2.0）を自動ダウンロードします";
+}
+
+- (void)updateStats {
+    ServerState *state = ServerState.shared;
+    if (state.jvmStarted && state.startDate) {
+        self.uptimeLabel.text = MCFormatUptime(-state.startDate.timeIntervalSinceNow);
+    } else {
+        self.uptimeLabel.text = @"--:--:--";
+    }
+    // Resident memory of this process (includes the JVM).
+    mach_task_basic_info_data_t info;
+    mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+    if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, (task_info_t)&info, &count) == KERN_SUCCESS) {
+        self.memoryLabel.text = MCFormatBytes((long long)info.resident_size);
+    }
+    // CPU: sum of thread cpu_usage (100% = 1 core).
+    thread_act_array_t threads;
+    mach_msg_type_number_t threadCount = 0;
+    if (task_threads(mach_task_self(), &threads, &threadCount) == KERN_SUCCESS) {
+        double total = 0;
+        for (mach_msg_type_number_t i = 0; i < threadCount; i++) {
+            thread_basic_info_data_t tinfo;
+            mach_msg_type_number_t tcount = THREAD_BASIC_INFO_COUNT;
+            if (thread_info(threads[i], THREAD_BASIC_INFO, (thread_info_t)&tinfo, &tcount) == KERN_SUCCESS &&
+                !(tinfo.flags & TH_FLAGS_IDLE)) {
+                total += (double)tinfo.cpu_usage / TH_USAGE_SCALE;
+            }
+            mach_port_deallocate(mach_task_self(), threads[i]);
+        }
+        vm_deallocate(mach_task_self(), (vm_address_t)threads, threadCount * sizeof(thread_t));
+        self.cpuLabel.text = [NSString stringWithFormat:@"%.0f%%", total * 100.0];
+    }
+}
+
+#pragma mark - Navigation
+
+- (ServerTabBarController *)serverTabBar {
+    UIViewController *vc = self.parentViewController;
+    while (vc && ![vc isKindOfClass:ServerTabBarController.class]) vc = vc.parentViewController;
+    return (ServerTabBarController *)vc;
+}
+- (void)openConsole { [self.serverTabBar showConsole]; }
+- (void)openPluginsQuick { [self.serverTabBar openManageSection:@"plugins"]; }
+- (void)openWorlds { [self.serverTabBar openManageSection:@"worlds"]; }
+- (void)openBackups { [self.serverTabBar openManageSection:@"backups"]; }
+- (void)openPlayers { [self.serverTabBar openManageSection:@"players"]; }
+- (void)openFiles { self.tabBarController.selectedIndex = 3; }
+- (void)openSettings { self.tabBarController.selectedIndex = 4; }
+
+- (void)copyLANAddress {
+    NSString *ip = [self lanAddress];
+    if (ip) {
+        UIPasteboard.generalPasteboard.string = [NSString stringWithFormat:@"%@:25565", ip];
+        self.statusLabel.text = @"LANアドレスをコピーしました";
+    }
+}
+
+- (void)copyPlayitAddress {
+    NSString *addr = ServerState.shared.playitAddress;
+    if (addr.length) {
+        UIPasteboard.generalPasteboard.string = addr;
+        self.statusLabel.text = @"playit公開アドレスをコピーしました";
+    } else {
+        self.statusLabel.text = @"playit公開アドレスはまだ取得できていません";
+    }
+}
+
+- (void)selectVersion {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Paperバージョン"
+        message:@"26.2は同梱Javaの版数チェックで起動できない場合があります"
+        preferredStyle:UIAlertControllerStyleActionSheet];
+    for (NSString *v in self.versions) {
+        [alert addAction:[UIAlertAction actionWithTitle:v style:UIAlertActionStyleDefault
+            handler:^(UIAlertAction *action) {
+                self.selectedVersion = v;
+                [[NSUserDefaults standardUserDefaults] setObject:v forKey:@"mcserver.version"];
+                [self refreshStatus];
+            }]];
+    }
+    [alert addAction:[UIAlertAction actionWithTitle:@"キャンセル" style:UIAlertActionStyleCancel handler:nil]];
+    alert.popoverPresentationController.sourceView = self.versionButton;
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (BOOL)playitEnabled {
@@ -254,45 +448,6 @@
             completion(ok);
         });
     }] resume];
-}
-
-- (void)openPlugins {
-    PluginManagerViewController *vc = [[PluginManagerViewController alloc]
-        initWithStyle:UITableViewStyleGrouped];
-    vc.pluginsDir = [[self serverDir] stringByAppendingPathComponent:@"plugins"];
-    vc.paperVersion = self.selectedVersion;
-    UINavigationController *nav = [[UINavigationController alloc]
-        initWithRootViewController:vc];
-    nav.modalPresentationStyle = UIModalPresentationFullScreen;
-    nav.navigationBar.barStyle = UIBarStyleBlack;
-    [self presentViewController:nav animated:YES completion:nil];
-}
-
-- (void)copyLANAddress {
-    NSString *ip = [self lanAddress];
-    if (ip) {
-        UIPasteboard.generalPasteboard.string = [NSString stringWithFormat:@"%@:25565", ip];
-        self.statusLabel.text = @"アドレスをコピーしました";
-    }
-}
-
-- (void)selectVersion {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Paperバージョン"
-        message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-    for (NSString *v in self.versions) {
-        [alert addAction:[UIAlertAction actionWithTitle:v style:UIAlertActionStyleDefault
-            handler:^(UIAlertAction *action) {
-                self.selectedVersion = v;
-                [[NSUserDefaults standardUserDefaults] setObject:v forKey:@"mcserver.version"];
-                [self refreshStatus];
-            }]];
-    }
-    [alert addAction:[UIAlertAction actionWithTitle:@"キャンセル" style:UIAlertActionStyleCancel
-        handler:^(UIAlertAction *action) {
-            self.statusLabel.text = @"起動をキャンセルしました（JIT未有効化）";
-        }]];
-    alert.popoverPresentationController.sourceView = self.versionButton;
-    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)setBusy:(BOOL)busy {
@@ -455,6 +610,10 @@
 }
 
 - (void)startServer {
+    if (ServerState.shared.jvmStarted) {
+        [self openConsole];
+        return;
+    }
     NSString *jar = [self jarPathForVersion:self.selectedVersion];
     if (![NSFileManager.defaultManager fileExistsAtPath:jar]) {
         self.statusLabel.text = @"先にPaperをダウンロードしてください";
@@ -480,31 +639,36 @@
     [self invokeAfterJITEnabled:^{
         JavaGUIViewController *vc = [[JavaGUIViewController alloc] init];
         vc.filepath = jar;
+        vc.embeddedConsoleMode = YES;
         if (!vc.requiredJavaVersion) {
             self.statusLabel.text = @"jarが読めませんでした。再ダウンロードしてください";
             return;
         }
-        vc.modalPresentationStyle = UIModalPresentationFullScreen;
+        // Console commands go through a stdin pipe into the JVM.
+        [ServerState.shared prepareStdinPipe];
+        ServerState.shared.jvmStarted = YES;
+        ServerState.shared.startDate = [NSDate date];
         self.statusLabel.text = @"JVM起動中… コンソールにログが流れます";
         NSLog(@"[MinecraftServer] JVM起動中: %@ (LAN: %@)", jar, [self lanAddress]);
-        [self presentViewController:vc animated:YES completion:^{
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 600 * NSEC_PER_MSEC),
-                dispatch_get_main_queue(), ^{
-                if ([vc respondsToSelector:@selector(showLogOutput)]) {
-                    [vc performSelector:@selector(showLogOutput)];
-                }
-            });
-        }];
+        ServerTabBarController *tabs = [self serverTabBar];
+        [tabs.consoleVC embedJavaGUI:vc];
+        [tabs showConsole];
+        [self refreshStatus];
     }];
 }
 
 - (void)stopServer {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"停止しますか？"
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"サーバーを停止しますか？"
         message:@"JVMは同一プロセスで再起動できないため、アプリを終了します。ワールドは保存されます。"
         preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"キャンセル" style:UIAlertActionStyleCancel handler:nil]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"終了" style:UIAlertActionStyleDestructive
-        handler:^(UIAlertAction *action) { exit(0); }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"停止して終了" style:UIAlertActionStyleDestructive
+        handler:^(UIAlertAction *action) {
+            // Ask Paper to save/stop cleanly first when possible.
+            [ServerState.shared sendCommand:@"stop"];
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1500 * NSEC_PER_MSEC),
+                dispatch_get_main_queue(), ^{ exit(0); });
+        }]];
     [self presentViewController:alert animated:YES completion:nil];
 }
 

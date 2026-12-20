@@ -4,6 +4,7 @@
 #import "JavaLauncher.h"
 #import "LauncherPreferences.h"
 #import "PLLogOutputView.h"
+#import "SurfaceViewController.h"
 #import "TrackedTextField.h"
 #import "UnzipKit.h"
 #import "ios_uikit_bridge.h"
@@ -293,6 +294,14 @@ void AWTInputBridge_sendKey(int keycode) {
 
     self.logOutputView = [[PLLogOutputView alloc] initWithFrame:self.view.frame];
     [PLLogOutputView appendToLog:@"[MinecraftServer] コンソール準備完了。JVMを起動します…"];
+    if (self.embeddedConsoleMode) {
+        // Console tab tails latestlog.txt itself; don't accumulate rows in
+        // the hidden log table, and hide game controls/surface.
+        canAppendToLog = NO;
+        self.ctrlView.hidden = YES;
+        self.surfaceScrollView.hidden = YES;
+        self.inputTextField.hidden = YES;
+    }
     self.logOutputView.navController.additionalSafeAreaInsets = self.view.safeAreaInsets;
     [self addChildViewController:self.logOutputView.navController];
     [self.view addSubview:self.logOutputView.navController.view];
