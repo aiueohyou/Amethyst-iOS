@@ -214,7 +214,7 @@
                         best = build;
                     }
                 }
-                if (!best && [json count]) best = json.firstObject;
+                if (!best && [json count]) best = [(NSArray *)json firstObject];
             }
             NSDictionary *dl = best[@"downloads"][@"server:default"];
             NSString *url = dl[@"url"];
