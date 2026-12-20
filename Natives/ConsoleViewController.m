@@ -178,7 +178,7 @@ static const unsigned long long kInitialTailBytes = 128 * 1024;
         [self.bannerCopyButton.topAnchor constraintEqualToAnchor:self.bannerButton.bottomAnchor constant:8],
         [self.bannerCopyButton.bottomAnchor constraintEqualToAnchor:self.bannerView.bottomAnchor constant:-8],
         [self.bannerButton.widthAnchor constraintEqualToConstant:120],
-        [self.bannerCopyButton.widthAnchor constraintEqualToConstant:120],
+        [self.bannerCopyButton.widthAnchor constraintEqualToConstant:120]
     ]);
     // Lower priority so the height-0 (hidden) state can collapse the banner.
     NSLayoutConstraint *labelTop =
