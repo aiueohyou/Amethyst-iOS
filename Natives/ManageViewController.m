@@ -5,6 +5,8 @@
 #import "ServerState.h"
 #import "ServerAdminViewControllers.h"
 #import "PluginManagerViewController.h"
+#import "ServerManager.h"
+#import "ServerListViewController.h"
 
 #pragma mark - Menu cell
 
@@ -118,6 +120,8 @@
     self.view.tintColor = MCAccentColor();
 
     self.items = @[
+        @{@"section": @"servers",    @"title": @"サーバー一覧",
+          @"symbol": @"server.rack", @"fallback": @"cpu"},
         @{@"section": @"plugins",    @"title": @"プラグイン管理",
           @"symbol": @"puzzlepiece.extension.fill", @"fallback": @"puzzlepiece.fill"},
         @{@"section": @"mods",       @"title": @"MOD管理",
@@ -176,6 +180,12 @@
 }
 
 - (NSString *)subtitleForSection:(NSString *)section {
+    if ([section isEqualToString:@"servers"]) {
+        NSDictionary *active = ServerManager.shared.activeServer;
+        return [NSString stringWithFormat:@"使用中: %@ ・ Paper %@ ・ 全%lu台",
+            active[MCServerKeyName], active[MCServerKeyVersion],
+            (unsigned long)ServerManager.shared.servers.count];
+    }
     if ([section isEqualToString:@"plugins"]) {
         NSString *dir = [MCServerDir() stringByAppendingPathComponent:@"plugins"];
         NSUInteger count = [self countFilesInDir:dir
@@ -265,8 +275,7 @@
     PluginManagerViewController *vc = [[PluginManagerViewController alloc]
         initWithStyle:UITableViewStyleGrouped];
     vc.pluginsDir = [MCServerDir() stringByAppendingPathComponent:@"plugins"];
-    vc.paperVersion = [[NSUserDefaults standardUserDefaults]
-        stringForKey:@"mcserver.version"] ?: @"1.21.11";
+    vc.paperVersion = ServerManager.shared.activeVersion;
     UINavigationController *nav =
         [[UINavigationController alloc] initWithRootViewController:vc];
     nav.modalPresentationStyle = UIModalPresentationFullScreen;
@@ -277,7 +286,9 @@
 
 - (void)openSection:(NSString *)section {
     [self loadViewIfNeeded];
-    if ([section isEqualToString:@"plugins"]) {
+    if ([section isEqualToString:@"servers"]) {
+        [self pushViewController:[[ServerListViewController alloc] init]];
+    } else if ([section isEqualToString:@"plugins"]) {
         [self openPlugins];
     } else if ([section isEqualToString:@"mods"]) {
         NSString *dir = [MCServerDir() stringByAppendingPathComponent:@"mods"];

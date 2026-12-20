@@ -5,6 +5,8 @@
 #import "ServerTheme.h"
 #import "ServerState.h"
 #import "ServerTabBarController.h"
+#import "ServerManager.h"
+#import "ServerListViewController.h"
 #import "ConsoleViewController.h"
 #import "JavaGUIViewController.h"
 #import "utils.h"
@@ -109,18 +111,26 @@
     UIApplication.sharedApplication.idleTimerDisabled = keepAwake;
 
     self.versions = @[@"1.21.11", @"1.21.4", @"26.2"];
-    self.selectedVersion = [[NSUserDefaults standardUserDefaults] stringForKey:@"mcserver.version"] ?: @"1.21.11";
+    self.selectedVersion = ServerManager.shared.activeVersion;
     // 26.2 hangs on the bundled 25.0.4-internal JRE (Paper pre-release
     // check); migrate stored selection to 1.21.11 once.
     if (![[NSUserDefaults standardUserDefaults] boolForKey:@"mcserver.migrated12111"]) {
         [[NSUserDefaults standardUserDefaults] setBool:YES forKey:@"mcserver.migrated12111"];
-        if ([self.selectedVersion isEqualToString:@"26.2"]) self.selectedVersion = @"1.21.11";
+        if ([self.selectedVersion isEqualToString:@"26.2"]) {
+            self.selectedVersion = @"1.21.11";
+            [ServerManager.shared setActiveVersion:self.selectedVersion];
+        }
     }
     if (![self.versions containsObject:self.selectedVersion]) self.selectedVersion = @"1.21.11";
 
     // Header
     UILabel *builder = MCMakeLabel(@"Minecraft Server Builder", 13, UIFontWeightBold, MCAccentColor());
-    self.serverNameLabel = MCMakeLabel(@"マイクラサーバー", 26, UIFontWeightBold, MCTextPrimaryColor());
+    self.serverNameLabel = MCMakeLabel(
+        ServerManager.shared.activeServer[MCServerKeyName] ?: @"マイクラサーバー",
+        26, UIFontWeightBold, MCTextPrimaryColor());
+    self.serverNameLabel.numberOfLines = 1;
+    self.serverNameLabel.adjustsFontSizeToFitWidth = YES;
+    self.serverNameLabel.minimumScaleFactor = 0.7;
     self.badgeLabel = MCMakeLabel(@"停止中", 12, UIFontWeightBold, MCTextSecondaryColor());
     self.badgeLabel.backgroundColor = MCCardColor();
     self.badgeLabel.layer.cornerRadius = 10;
@@ -137,6 +147,12 @@
     UIStackView *headerText = [self stack:@[builder, self.serverNameLabel] spacing:2];
     UIStackView *header = [self row:@[headerText, self.badgeLabel, settingsButton] spacing:10];
     header.alignment = UIStackViewAlignmentCenter;
+
+    UIButton *serverListButton = MCMakeCompactButton(@"サーバー一覧",
+        @"server.rack", MCCardColor(), MCTextPrimaryColor(), self,
+        @selector(openServerList));
+    serverListButton.layer.borderWidth = 1;
+    serverListButton.layer.borderColor = MCCardBorderColor().CGColor;
 
     // Main card
     self.statusDot = [[UIView alloc] init];
@@ -227,7 +243,7 @@
          "Based on Amethyst-iOS (GPL-3.0)", 12, UIFontWeightRegular, MCTextSecondaryColor());
     note.numberOfLines = 0;
 
-    UIStackView *stack = [self stack:@[header, mainCard, connCard, quickTitle, quickRow1, quickRow2, note] spacing:16];
+    UIStackView *stack = [self stack:@[header, serverListButton, mainCard, connCard, quickTitle, quickRow1, quickRow2, note] spacing:16];
     UIScrollView *scroll = [[UIScrollView alloc] init];
     scroll.translatesAutoresizingMaskIntoConstraints = NO;
     scroll.alwaysBounceVertical = YES;
@@ -247,6 +263,9 @@
 
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(refreshStatus)
         name:MCServerStateChangedNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self
+        selector:@selector(activeServerChanged)
+            name:MCActiveServerChangedNotification object:nil];
     [self refreshStatus];
     [self updateStats];
 }
@@ -254,8 +273,8 @@
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     [self.navigationController setNavigationBarHidden:YES animated:animated];
-    NSString *stored = [[NSUserDefaults standardUserDefaults] stringForKey:@"mcserver.version"];
-    if (stored && [self.versions containsObject:stored]) self.selectedVersion = stored;
+    NSString *stored = ServerManager.shared.activeVersion;
+    if ([self.versions containsObject:stored]) self.selectedVersion = stored;
     [self refreshStatus];
     [self.statsTimer invalidate];
     self.statsTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 target:self
@@ -272,7 +291,7 @@
 
 - (void)refreshStatus {
     ServerState *state = ServerState.shared;
-    NSString *name = [[NSUserDefaults standardUserDefaults] stringForKey:@"mcserver.name"];
+    NSString *name = ServerManager.shared.activeServer[MCServerKeyName];
     self.serverNameLabel.text = name.length ? name : @"マイクラサーバー";
     self.versionLabel.text = [NSString stringWithFormat:@"Paper %@", self.selectedVersion];
     NSString *jar = [self jarPathForVersion:self.selectedVersion];
@@ -358,6 +377,18 @@
 - (void)openPlayers { [self.serverTabBar openManageSection:@"players"]; }
 - (void)openFiles { self.tabBarController.selectedIndex = 3; }
 - (void)openSettings { self.tabBarController.selectedIndex = 4; }
+- (void)openServerList {
+    ServerListViewController *vc = [[ServerListViewController alloc] init];
+    [self.navigationController setNavigationBarHidden:NO animated:YES];
+    [self.navigationController pushViewController:vc animated:YES];
+}
+- (void)activeServerChanged {
+    NSString *version = ServerManager.shared.activeVersion;
+    if ([self.versions containsObject:version]) {
+        self.selectedVersion = version;
+    }
+    [self refreshStatus];
+}
 
 - (void)copyLANAddress {
     NSString *ip = [self lanAddress];
@@ -385,7 +416,7 @@
         [alert addAction:[UIAlertAction actionWithTitle:v style:UIAlertActionStyleDefault
             handler:^(UIAlertAction *action) {
                 self.selectedVersion = v;
-                [[NSUserDefaults standardUserDefaults] setObject:v forKey:@"mcserver.version"];
+                [ServerManager.shared setActiveVersion:v];
                 [self refreshStatus];
             }]];
     }
@@ -395,14 +426,11 @@
 }
 
 - (BOOL)playitEnabled {
-    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    if (![defaults objectForKey:@"mcserver.playit"]) return YES;
-    return [defaults boolForKey:@"mcserver.playit"];
+    return ServerManager.shared.activePlayitEnabled;
 }
 
 - (void)togglePlayit {
-    [[NSUserDefaults standardUserDefaults] setBool:![self playitEnabled]
-        forKey:@"mcserver.playit"];
+    [ServerManager.shared setActivePlayitEnabled:![self playitEnabled]];
     [self refreshStatus];
 }
 

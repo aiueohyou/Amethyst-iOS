@@ -3,6 +3,7 @@
 #import "ServerAdminViewControllers.h"
 #import "ServerTheme.h"
 #import "ServerState.h"
+#import "ServerManager.h"
 #import "UnzipKit.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
@@ -153,11 +154,8 @@ static void MCAdminStyleHeaderFooter(UIView *view) {
 @implementation MCBackupHelper
 
 + (NSString *)backupsDir {
-    // MCServerDir() is $AME_HOME/server, so backups live in $AME_HOME/backups.
-    NSString *dir = [[MCServerDir() stringByDeletingLastPathComponent]
-        stringByAppendingPathComponent:@"backups"];
-    MCAdminEnsureDir(dir);
-    return dir;
+    // Per-server backups: $AME_HOME/backups/<server-id> (created).
+    return ServerManager.shared.activeBackupsDir;
 }
 
 + (NSArray<NSString *> *)worldDirs {
@@ -1253,9 +1251,7 @@ typedef NS_ENUM(NSInteger, MCNetworkSection) {
 }
 
 - (BOOL)playitEnabled {
-    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    if (![defaults objectForKey:@"mcserver.playit"]) return YES;
-    return [defaults boolForKey:@"mcserver.playit"];
+    return ServerManager.shared.activePlayitEnabled;
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
@@ -1386,7 +1382,7 @@ typedef NS_ENUM(NSInteger, MCNetworkSection) {
 }
 
 - (void)playitSwitchChanged:(UISwitch *)toggle {
-    [NSUserDefaults.standardUserDefaults setBool:toggle.on forKey:@"mcserver.playit"];
+    [ServerManager.shared setActivePlayitEnabled:toggle.on];
     [self.tableView reloadData];
 }
 

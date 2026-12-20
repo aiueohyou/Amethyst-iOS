@@ -42,6 +42,7 @@
     FileBrowserViewController *files =
         [[FileBrowserViewController alloc] initWithPath:MCServerDir()
                                                   title:@"ファイル"];
+    files.isServerRoot = YES; // root follows the active server
     SettingsViewController *settings = [[SettingsViewController alloc] init];
 
     self.viewControllers = @[

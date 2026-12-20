@@ -1,6 +1,7 @@
 // Shared dark/emerald theme for the standalone Minecraft server UI.
 // GPL-3.0; see LICENSE in the repository root.
 #import "ServerTheme.h"
+#import "ServerManager.h"
 #include <arpa/inet.h>
 #include <ifaddrs.h>
 #include <net/if.h>
@@ -169,14 +170,9 @@ NSString *MCFormatUptime(NSTimeInterval seconds) {
 }
 
 NSString *MCServerDir(void) {
-    const char *home = getenv("AME_HOME");
-    NSString *base = home ? @(home) : NSHomeDirectory();
-    NSString *dir = [base stringByAppendingPathComponent:@"server"];
-    [NSFileManager.defaultManager createDirectoryAtPath:dir
-                            withIntermediateDirectories:YES
-                                             attributes:nil
-                                                  error:nil];
-    return dir;
+    // Active server's data directory ($AME_HOME/servers/<id>), created
+    // on demand. First use migrates the legacy $AME_HOME/server layout.
+    return ServerManager.shared.activeServerDir;
 }
 
 NSString *MCLANAddress(void) {

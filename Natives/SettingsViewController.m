@@ -3,6 +3,7 @@
 #import "SettingsViewController.h"
 #import "ServerTheme.h"
 #import "ServerAdminViewControllers.h"
+#import "ServerManager.h"
 // Pref accessors (getPrefBool/getPrefInt/setPrefBool/setPrefInt) are
 // declared here, not in utils.h; keys match JavaLauncher.m.
 #import "LauncherPreferences.h"
@@ -10,8 +11,6 @@
 #include <stdlib.h>
 
 static NSString *const kCellID = @"MCSettingsCell";
-static NSString *const kVersionKey = @"mcserver.version";
-static NSString *const kPlayitKey = @"mcserver.playit";
 static NSString *const kKeepAwakeKey = @"mcserver.keepAwake";
 
 typedef NS_ENUM(NSInteger, MCSettingsSection) {
@@ -105,21 +104,31 @@ typedef NS_ENUM(NSInteger, MCSettingsSwitchTag) {
     self.tableView.separatorColor = MCCardBorderColor();
 
     self.versions = @[@"1.21.11", @"1.21.4", @"26.2"];
-    self.selectedVersion = [NSUserDefaults.standardUserDefaults stringForKey:kVersionKey]
-        ?: @"1.21.11";
+    self.selectedVersion = ServerManager.shared.activeVersion;
     if (![self.versions containsObject:self.selectedVersion]) {
         self.selectedVersion = @"1.21.11";
     }
     self.downloadPercent = -1;
     [self applyKeepAwake];
+    [NSNotificationCenter.defaultCenter addObserver:self
+        selector:@selector(activeServerChanged)
+            name:MCActiveServerChangedNotification object:nil];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
-    // Version/playit may have changed on the home tab.
-    NSString *stored = [NSUserDefaults.standardUserDefaults stringForKey:kVersionKey];
-    if (stored && [self.versions containsObject:stored]) self.selectedVersion = stored;
+    // Version/playit may have changed on the home tab, or the active
+    // server itself may have been switched.
+    NSString *stored = ServerManager.shared.activeVersion;
+    if ([self.versions containsObject:stored]) self.selectedVersion = stored;
     [self.tableView reloadData];
+}
+
+- (void)activeServerChanged {
+    NSString *stored = ServerManager.shared.activeVersion;
+    if ([self.versions containsObject:stored]) self.selectedVersion = stored;
+    self.downloadStatus = nil;
+    if (self.isViewLoaded) [self.tableView reloadData];
 }
 
 #pragma mark Preferences
@@ -131,7 +140,7 @@ typedef NS_ENUM(NSInteger, MCSettingsSwitchTag) {
 }
 
 - (BOOL)playitEnabled {
-    return [self boolDefault:kPlayitKey defaultValue:YES];
+    return ServerManager.shared.activePlayitEnabled;
 }
 
 - (BOOL)keepAwakeEnabled {
@@ -182,9 +191,9 @@ typedef NS_ENUM(NSInteger, MCSettingsSwitchTag) {
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     switch ((MCSettingsSection)section) {
         case MCSettingsSectionPaper:
-            return @"26.2は同梱Javaで起動不可の可能性があります。起動しない場合は1.21.11を使ってください。";
+            return @"Paperバージョンはサーバーごとに保存されます。26.2は同梱Javaで起動不可の可能性があります。起動しない場合は1.21.11を使ってください。";
         case MCSettingsSectionServer:
-            return @"playitのON/OFFは次回起動時に反映されます。";
+            return @"playitのON/OFFはサーバーごとに保存され、次回起動時に反映されます。";
         case MCSettingsSectionPerformance:
             return @"割当メモリは次回起動時に反映されます。大きくしすぎるとiOSに強制終了される場合があります。";
         default:
@@ -339,7 +348,7 @@ typedef NS_ENUM(NSInteger, MCSettingsSwitchTag) {
 
 - (void)switchChanged:(UISwitch *)sender {
     if (sender.tag == MCSettingsSwitchPlayit) {
-        [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:kPlayitKey];
+        [ServerManager.shared setActivePlayitEnabled:sender.on];
     } else if (sender.tag == MCSettingsSwitchKeepAwake) {
         [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:kKeepAwakeKey];
         [self applyKeepAwake];
@@ -396,7 +405,7 @@ typedef NS_ENUM(NSInteger, MCSettingsSwitchTag) {
                 SettingsViewController *strongSelf = weakSelf;
                 if (!strongSelf) return;
                 strongSelf.selectedVersion = version;
-                [NSUserDefaults.standardUserDefaults setObject:version forKey:kVersionKey];
+                [ServerManager.shared setActiveVersion:version];
                 strongSelf.downloadStatus = nil;
                 [strongSelf.tableView reloadData];
             }]];

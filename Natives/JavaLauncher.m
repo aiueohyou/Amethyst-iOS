@@ -17,6 +17,7 @@
 #import "MinecraftOptionUtils.h"
 #import "PLLogOutputView.h"
 #import "PLProfiles.h"
+#import "ServerTheme.h"
 
 #define fm NSFileManager.defaultManager
 
@@ -190,7 +191,7 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
         // while 1.21.11 (needs 21) on Java 25 passes it.
         (void)jarName;
         minVersion = MAX(minVersion, 25);
-        gameDir = [NSString stringWithFormat:@"%s/server", getenv("AME_HOME")];
+        gameDir = MCServerDir(); // active server (see ServerManager)
         NSFileManager *sfm = NSFileManager.defaultManager;
         [sfm createDirectoryAtPath:gameDir withIntermediateDirectories:YES attributes:nil error:nil];
         NSString *eulaPath = [gameDir stringByAppendingPathComponent:@"eula.txt"];

@@ -166,6 +166,8 @@ add_executable(AngelAuraAmethyst
   PLProfiles.m
   SceneDelegate.m
   ServerViewController.m
+  ServerManager.m
+  ServerListViewController.m
   ServerTheme.m
   ServerState.m
   ServerTabBarController.m

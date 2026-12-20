@@ -3,6 +3,7 @@
 #import "FileBrowserViewController.h"
 #import "ServerTheme.h"
 #import "ServerState.h"
+#import "ServerManager.h"
 
 static NSString *const kCellID = @"MCFileCell";
 static const long long kMaxEditableBytes = 8LL * 1024 * 1024;
@@ -215,10 +216,46 @@ static const long long kMaxEditableBytes = 8LL * 1024 * 1024;
         initWithTarget:self action:@selector(longPressed:)];
     longPress.minimumPressDuration = 0.5;
     [self.tableView addGestureRecognizer:longPress];
+
+    [NSNotificationCenter.defaultCenter addObserver:self
+        selector:@selector(activeServerChanged)
+            name:MCActiveServerChangedNotification object:nil];
+}
+
+- (void)dealloc {
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+}
+
+// YES when path is the active server directory or inside it.
+- (BOOL)pathIsInActiveServerDir:(NSString *)path {
+    NSString *dir = MCServerDir().stringByStandardizingPath;
+    NSString *standardized = path.stringByStandardizingPath;
+    return [standardized isEqualToString:dir] ||
+        [standardized hasPrefix:[dir stringByAppendingString:@"/"]];
+}
+
+// After a server switch, never keep browsing the previous server:
+// the root resets to the new active directory (popping any pushed
+// subfolder browsers), a subfolder browser pops back to the root.
+- (void)resetToActiveServerDirIfNeeded {
+    if ([self pathIsInActiveServerDir:self.path]) return;
+    if (self.isServerRoot) {
+        self.path = MCServerDir();
+        self.title = @"ファイル";
+        [self.navigationController popToRootViewControllerAnimated:NO];
+        if (self.isViewLoaded) [self reload];
+    } else if (self.navigationController.viewControllers.firstObject != self) {
+        [self.navigationController popToRootViewControllerAnimated:NO];
+    }
+}
+
+- (void)activeServerChanged {
+    [self resetToActiveServerDirIfNeeded];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+    [self resetToActiveServerDirIfNeeded];
     [self reload];
 }
 

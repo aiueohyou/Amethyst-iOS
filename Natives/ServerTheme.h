@@ -22,6 +22,6 @@ void MCApplyNavigationStyle(UINavigationController *nav);
 void MCApplyTabBarStyle(UITabBar *tabBar);
 NSString *MCFormatBytes(long long bytes);
 NSString *MCFormatUptime(NSTimeInterval seconds);
-NSString *MCServerDir(void);        // $AME_HOME/server (created)
+NSString *MCServerDir(void);        // active server dir (created); see ServerManager
 NSString *MCLANAddress(void);       // nil when no Wi-Fi
 long long MCDirectorySize(NSString *path);
