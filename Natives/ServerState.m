@@ -61,7 +61,7 @@ NSNotificationName const MCServerStateChangedNotification =
         static dispatch_once_t once;
         dispatch_once(&once, ^{
             playitRegex = [NSRegularExpression
-                regularExpressionWithPattern:@"([A-Za-z0-9-]+\\.tun\\.ply\\.gg(?::[0-9]+)?)"
+                regularExpressionWithPattern:@"([A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*\\.(?:tun\\.ply\\.gg|joinmc\\.link|ply\\.gg)(?::[0-9]+)?)"
                                      options:0 error:nil];
             claimRegex = [NSRegularExpression
                 regularExpressionWithPattern:@"https://playit\\.gg/claim/[A-Za-z0-9]+"

@@ -202,6 +202,92 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
             [@"server-port=25565\nview-distance=6\nsimulation-distance=4\nmax-players=5\nonline-mode=true\nmotd=iPhone Paper Server (experimental)\n"
                 writeToFile:propsPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
         }
+        // iOS suspends this app when it leaves the foreground (e.g. to
+        // open the playit claim link), which freezes the server tick.
+        // Paper's watchdog (spigot.yml settings.timeout-time, seconds,
+        // default 60) would then dump threads and stop/restart the
+        // server. Push the timeout far out before launch, respecting
+        // every other existing setting; only raise it, never lower it.
+        // Note: with timeout-time effectively disabled, a genuinely
+        // hung server also will not be auto-stopped by the watchdog,
+        // and restart-on-crash (default true, ./start.sh) cannot exec
+        // on iOS anyway, so the seeded file sets it to false.
+        {
+            NSString *spigotPath = [gameDir stringByAppendingPathComponent:@"spigot.yml"];
+            NSString *spigot = [NSString stringWithContentsOfFile:spigotPath
+                encoding:NSUTF8StringEncoding error:nil];
+            if (!spigot) {
+                [@"settings:\n  timeout-time: 86400\n  restart-on-crash: false\n"
+                    writeToFile:spigotPath atomically:YES
+                    encoding:NSUTF8StringEncoding error:nil];
+            } else {
+                NSRegularExpression *re = [NSRegularExpression
+                    regularExpressionWithPattern:@"(?m)^([ \\t]*timeout-time:)[ \\t]*(-?\\d+)"
+                    options:0 error:nil];
+                NSTextCheckingResult *m = [re firstMatchInString:spigot options:0
+                    range:NSMakeRange(0, spigot.length)];
+                NSString *updated = nil;
+                if (m) {
+                    long long value = [[spigot substringWithRange:[m rangeAtIndex:2]] longLongValue];
+                    if (value >= 0 && value < 86400) {
+                        updated = [re stringByReplacingMatchesInString:spigot options:0
+                            range:NSMakeRange(0, spigot.length) withTemplate:@"$1 86400"];
+                    }
+                } else {
+                    NSRange settingsRange = [spigot rangeOfString:@"settings:"];
+                    if (settingsRange.location != NSNotFound) {
+                        NSUInteger insertAt = NSMaxRange(settingsRange);
+                        updated = [NSString stringWithFormat:@"%@\n  timeout-time: 86400%@",
+                            [spigot substringToIndex:insertAt],
+                            [spigot substringFromIndex:insertAt]];
+                    } else {
+                        updated = [spigot stringByAppendingString:
+                            @"\nsettings:\n  timeout-time: 86400\n"];
+                    }
+                }
+                if (updated && ![updated isEqualToString:spigot]) {
+                    [updated writeToFile:spigotPath atomically:YES
+                        encoding:NSUTF8StringEncoding error:nil];
+                }
+            }
+            // Paper's early-warning watchdog (config/paper-global.yml)
+            // prints a thread dump after ~10s without a tick; delay it
+            // the same way so a brief background stay stays quiet.
+            NSString *configDir = [gameDir stringByAppendingPathComponent:@"config"];
+            NSString *paperGlobalPath = [configDir
+                stringByAppendingPathComponent:@"paper-global.yml"];
+            NSString *paperGlobal = [NSString stringWithContentsOfFile:paperGlobalPath
+                encoding:NSUTF8StringEncoding error:nil];
+            if (!paperGlobal) {
+                [sfm createDirectoryAtPath:configDir
+                    withIntermediateDirectories:YES attributes:nil error:nil];
+                [@"watchdog:\n  early-warning-delay: 3600000\n  early-warning-every: 3600000\n"
+                    writeToFile:paperGlobalPath atomically:YES
+                    encoding:NSUTF8StringEncoding error:nil];
+            } else {
+                NSString *updated = paperGlobal;
+                for (NSString *key in @[@"early-warning-delay", @"early-warning-every"]) {
+                    NSRegularExpression *re = [NSRegularExpression
+                        regularExpressionWithPattern:[NSString stringWithFormat:
+                            @"(?m)^([ \\t]*%@:)[ \\t]*(-?\\d+)", key]
+                        options:0 error:nil];
+                    NSTextCheckingResult *m = [re firstMatchInString:updated options:0
+                        range:NSMakeRange(0, updated.length)];
+                    if (m) {
+                        long long value = [[updated substringWithRange:[m rangeAtIndex:2]] longLongValue];
+                        if (value >= 0 && value < 3600000) {
+                            updated = [re stringByReplacingMatchesInString:updated options:0
+                                range:NSMakeRange(0, updated.length)
+                                withTemplate:@"$1 3600000"];
+                        }
+                    }
+                }
+                if (![updated isEqualToString:paperGlobal]) {
+                    [updated writeToFile:paperGlobalPath atomically:YES
+                        encoding:NSUTF8StringEncoding error:nil];
+                }
+            }
+        }
         chdir(gameDir.UTF8String);
         dispatch_async(dispatch_get_main_queue(), ^{
             UIApplication.sharedApplication.idleTimerDisabled = YES;

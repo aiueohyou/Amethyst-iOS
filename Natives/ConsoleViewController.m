@@ -4,6 +4,7 @@
 #import "JavaGUIViewController.h"
 #import "ServerState.h"
 #import "ServerTheme.h"
+#import <CoreImage/CoreImage.h>
 #include <stdlib.h>
 
 static const NSUInteger kMaxLogLines = 3000;
@@ -17,6 +18,8 @@ static const unsigned long long kInitialTailBytes = 128 * 1024;
 @property(nonatomic, strong) UIView *bannerView;
 @property(nonatomic, strong) UILabel *bannerLabel;
 @property(nonatomic, strong) UIButton *bannerButton;
+@property(nonatomic, strong) UIButton *bannerCopyButton;
+@property(nonatomic, strong) UIImageView *bannerQRView;
 @property(nonatomic, strong) UIView *commandBar;
 @property(nonatomic, strong) UITextField *commandField;
 @property(nonatomic, strong) UILabel *toastLabel;
@@ -143,17 +146,39 @@ static const unsigned long long kInitialTailBytes = 128 * 1024;
     self.bannerLabel.numberOfLines = 2;
     self.bannerButton = MCMakeCompactButton(@"開く", @"link",
         MCAccentColor(), UIColor.whiteColor, self, @selector(bannerTapped));
+    self.bannerCopyButton = MCMakeCompactButton(@"コピー", @"doc.on.doc",
+        MCCardBorderColor(), MCTextPrimaryColor(), self, @selector(bannerCopyTapped));
+    // Claim QR so the link can be opened on another device without
+    // leaving the app (leaving suspends the server). Runtime only;
+    // the claim code is never stored by the app.
+    self.bannerQRView = [[UIImageView alloc] init];
+    self.bannerQRView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.bannerQRView.backgroundColor = UIColor.whiteColor;
+    self.bannerQRView.layer.cornerRadius = 8;
+    self.bannerQRView.layer.masksToBounds = YES;
+    self.bannerQRView.hidden = YES;
+    [self.bannerView addSubview:self.bannerQRView];
     [self.bannerView addSubview:self.bannerLabel];
     [self.bannerView addSubview:self.bannerButton];
+    [self.bannerView addSubview:self.bannerCopyButton];
     [self.view addSubview:self.bannerView];
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
         [self.bannerView.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:12],
         [self.bannerView.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12],
-        [self.bannerLabel.leadingAnchor constraintEqualToAnchor:self.bannerView.leadingAnchor constant:12],
+        [self.bannerQRView.leadingAnchor constraintEqualToAnchor:self.bannerView.leadingAnchor constant:12],
+        [self.bannerQRView.centerYAnchor constraintEqualToAnchor:self.bannerView.centerYAnchor],
+        [self.bannerQRView.widthAnchor constraintEqualToConstant:84],
+        [self.bannerQRView.heightAnchor constraintEqualToConstant:84],
+        [self.bannerLabel.leadingAnchor constraintEqualToAnchor:self.bannerQRView.trailingAnchor constant:12],
         [self.bannerLabel.trailingAnchor constraintEqualToAnchor:self.bannerButton.leadingAnchor constant:-8],
         [self.bannerButton.trailingAnchor constraintEqualToAnchor:self.bannerView.trailingAnchor constant:-8],
-        [self.bannerButton.centerYAnchor constraintEqualToAnchor:self.bannerView.centerYAnchor],
+        [self.bannerCopyButton.trailingAnchor constraintEqualToAnchor:self.bannerView.trailingAnchor constant:-8],
+        [self.bannerButton.topAnchor constraintEqualToAnchor:self.bannerView.topAnchor constant:8],
+        [self.bannerCopyButton.topAnchor constraintEqualToAnchor:self.bannerButton.bottomAnchor constant:8],
+        [self.bannerCopyButton.bottomAnchor constraintEqualToAnchor:self.bannerView.bottomAnchor constant:-8],
+        [self.bannerButton.widthAnchor constraintEqualToConstant:120],
+        [self.bannerCopyButton.widthAnchor constraintEqualToConstant:120],
     ]);
     // Lower priority so the height-0 (hidden) state can collapse the banner.
     NSLayoutConstraint *labelTop =
@@ -525,12 +550,17 @@ static const unsigned long long kInitialTailBytes = 128 * 1024;
     BOOL show = NO;
     if (state.playitAddress.length) {
         self.bannerLabel.text = [NSString stringWithFormat:
-            @"公開アドレス: %@", state.playitAddress];
+            @"公開アドレス:\n%@", state.playitAddress];
         [self setBannerButtonTitle:@"コピー" symbol:@"doc.on.doc"];
+        self.bannerQRView.hidden = YES;
+        self.bannerCopyButton.hidden = YES;
         show = YES;
     } else if (state.claimURL.length) {
-        self.bannerLabel.text = @"playit連携が未完了です";
-        [self setBannerButtonTitle:@"playit連携リンクを開く" symbol:@"link"];
+        self.bannerLabel.text = @"playit連携が未完了です\nQRを別端末で読み取ってください（アプリを離れるとサーバーが止まります）";
+        [self setBannerButtonTitle:@"リンクを開く" symbol:@"link"];
+        self.bannerQRView.image = [self qrImageForString:state.claimURL];
+        self.bannerQRView.hidden = self.bannerQRView.image == nil;
+        self.bannerCopyButton.hidden = NO;
         show = YES;
     }
     self.bannerHeight.active = !show;
@@ -551,6 +581,25 @@ static const unsigned long long kInitialTailBytes = 128 * 1024;
         [self.bannerButton setTitle:title forState:UIControlStateNormal];
         [self.bannerButton setImage:[UIImage systemImageNamed:symbol]
                            forState:UIControlStateNormal];
+    }
+}
+
+- (UIImage *)qrImageForString:(NSString *)string {
+    CIFilter *filter = [CIFilter filterWithName:@"CIQRCodeGenerator"];
+    [filter setValue:[string dataUsingEncoding:NSUTF8StringEncoding] forKey:@"inputMessage"];
+    [filter setValue:@"M" forKey:@"inputCorrectionLevel"];
+    CIImage *image = filter.outputImage;
+    if (!image) return nil;
+    CIImage *scaled = [image imageByApplyingTransform:CGAffineTransformMakeScale(8, 8)];
+    return [UIImage imageWithCIImage:scaled];
+}
+
+- (void)bannerCopyTapped {
+    ServerState *state = [ServerState shared];
+    NSString *value = state.playitAddress.length ? state.playitAddress : state.claimURL;
+    if (value.length) {
+        UIPasteboard.generalPasteboard.string = value;
+        [self showToast:@"コピーしました"];
     }
 }
 
