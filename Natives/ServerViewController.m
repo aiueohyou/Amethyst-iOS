@@ -1,6 +1,7 @@
 // Standalone Minecraft (Paper) server UI for this fork of Amethyst-iOS.
 // GPL-3.0; see LICENSE in the repository root.
 #import "ServerViewController.h"
+#import "PluginManagerViewController.h"
 #import "JavaGUIViewController.h"
 #import "utils.h"
 #import <CommonCrypto/CommonDigest.h>
@@ -115,6 +116,9 @@
     self.playitButton = [self makeButton:@""
         color:[UIColor colorWithRed:0.35 green:0.25 blue:0.55 alpha:1]
         action:@selector(togglePlayit)];
+    UIButton *pluginsButton = [self makeButton:@"プラグイン管理"
+        color:[UIColor colorWithRed:0.15 green:0.35 blue:0.50 alpha:1]
+        action:@selector(openPlugins)];
     UIButton *stopButton = [self makeButton:@"停止（アプリを終了）"
         color:[UIColor colorWithRed:0.55 green:0.20 blue:0.20 alpha:1]
         action:@selector(stopServer)];
@@ -142,16 +146,25 @@
 
     UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[
         title, subtitle, self.versionButton, self.downloadButton,
-        self.progressView, self.playitButton, self.startButton, stopButton,
+        self.progressView, self.playitButton, pluginsButton, self.startButton, stopButton,
         self.statusLabel, self.lanLabel, self.playitLabel, note]];
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = 16;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:stack];
+    UIScrollView *scroll = [[UIScrollView alloc] init];
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:scroll];
+    [scroll addSubview:stack];
     [NSLayoutConstraint activateConstraints:@[
-        [stack.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:24],
-        [stack.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-24],
-        [stack.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
+        [scroll.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor],
+        [scroll.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
+        [scroll.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor],
+        [stack.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor constant:24],
+        [stack.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-24],
+        [stack.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:24],
+        [stack.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-24],
+        [stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-48],
     ]];
     [self refreshStatus];
 }
@@ -241,6 +254,18 @@
             completion(ok);
         });
     }] resume];
+}
+
+- (void)openPlugins {
+    PluginManagerViewController *vc = [[PluginManagerViewController alloc]
+        initWithStyle:UITableViewStyleGrouped];
+    vc.pluginsDir = [[self serverDir] stringByAppendingPathComponent:@"plugins"];
+    vc.paperVersion = self.selectedVersion;
+    UINavigationController *nav = [[UINavigationController alloc]
+        initWithRootViewController:vc];
+    nav.modalPresentationStyle = UIModalPresentationFullScreen;
+    nav.navigationBar.barStyle = UIBarStyleBlack;
+    [self presentViewController:nav animated:YES completion:nil];
 }
 
 - (void)copyLANAddress {

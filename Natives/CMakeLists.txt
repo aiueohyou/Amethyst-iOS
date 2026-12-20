@@ -166,6 +166,7 @@ add_executable(AngelAuraAmethyst
   PLProfiles.m
   SceneDelegate.m
   ServerViewController.m
+  PluginManagerViewController.m
   SceneExternalDelegate.m
   SurfaceViewController.m
   SurfaceViewController+ExternalDisplay.m
