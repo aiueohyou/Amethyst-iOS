@@ -4,6 +4,7 @@
 #include <signal.h>
 #include <unistd.h>
 #include <errno.h>
+#include <string.h>
 
 NSNotificationName const MCServerStateChangedNotification =
     @"MCServerStateChangedNotification";

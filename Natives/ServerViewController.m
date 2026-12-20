@@ -5,6 +5,7 @@
 #import "ServerTheme.h"
 #import "ServerState.h"
 #import "ServerTabBarController.h"
+#import "ConsoleViewController.h"
 #import "JavaGUIViewController.h"
 #import "utils.h"
 #import <CommonCrypto/CommonDigest.h>
