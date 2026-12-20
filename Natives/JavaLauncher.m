@@ -180,7 +180,32 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
             .stringByStandardizingPath;
     } else {
         defaultJRETag = @"execute_jar";
-        gameDir = @(getenv("GAME_DIR"));
+        // Paper server experiment: dedicated server dir, seed eula/properties.
+        // Paper 26.x needs Java 25, 1.21.x needs Java 21; the jar manifest
+        // only reports the launcher class version, so enforce it here.
+        NSString *jarName = [launchTarget lastPathComponent];
+        if ([jarName containsString:@"-26."]) {
+            minVersion = MAX(minVersion, 25);
+        } else {
+            minVersion = MAX(minVersion, 21);
+        }
+        gameDir = [NSString stringWithFormat:@"%s/server", getenv("AME_HOME")];
+        NSFileManager *sfm = NSFileManager.defaultManager;
+        [sfm createDirectoryAtPath:gameDir withIntermediateDirectories:YES attributes:nil error:nil];
+        NSString *eulaPath = [gameDir stringByAppendingPathComponent:@"eula.txt"];
+        if (![sfm fileExistsAtPath:eulaPath]) {
+            [@"eula=true\n" writeToFile:eulaPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        }
+        NSString *propsPath = [gameDir stringByAppendingPathComponent:@"server.properties"];
+        if (![sfm fileExistsAtPath:propsPath]) {
+            [@"server-port=25565\nview-distance=6\nsimulation-distance=4\nmax-players=5\nonline-mode=true\nmotd=iPhone Paper Server (experimental)\n"
+                writeToFile:propsPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        }
+        chdir(gameDir.UTF8String);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            UIApplication.sharedApplication.idleTimerDisabled = YES;
+        });
+        NSLog(@"[PaperServer] server dir: %@ (LAN join: <iPhone IP>:25565)", gameDir);
         launchJar = YES;
     }
     NSLog(@"[JavaLauncher] Looking for Java %d or later", minVersion);
@@ -292,7 +317,7 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
     }
 
     // Setup Caciocavallo
-    margv[++margc] = "-Djava.awt.headless=false";
+    margv[++margc] = launchJar ? "-Djava.awt.headless=true" : "-Djava.awt.headless=false";
     margv[++margc] = "-Dcacio.font.fontmanager=sun.awt.X11FontManager";
     margv[++margc] = "-Dcacio.font.fontscaler=sun.font.FreetypeFontScaler";
     margv[++margc] = [NSString stringWithFormat:@"-Dcacio.managed.screensize=%dx%d", width, height].UTF8String;
@@ -376,6 +401,9 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
         margv[++margc] = [launchTarget[@"id"] UTF8String];
     } else {
         margv[++margc] = [launchTarget UTF8String];
+        if (launchJar) {
+            margv[++margc] = "nogui";
+        }
     }
     //margv[++margc] = "ghidra.GhidraRun";
 
