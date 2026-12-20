@@ -7,6 +7,8 @@
 #import <arpa/inet.h>
 #import <ifaddrs.h>
 #import <net/if.h>
+#include <stdlib.h>
+#include <unistd.h>
 
 @interface ServerViewController () <NSURLSessionDownloadDelegate>
 @property(nonatomic) UILabel *statusLabel;
@@ -200,8 +202,8 @@
     [[NSURLSession.sharedSession dataTaskWithRequest:req
         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            typeof(self) self = weakSelf;
-            if (!self) return;
+            ServerViewController *strongSelf = weakSelf;
+            if (!strongSelf) return;
             id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
             NSDictionary *best = nil;
             if ([json isKindOfClass:NSArray.class]) {
@@ -218,17 +220,17 @@
             NSString *url = dl[@"url"];
             if (error || !url) {
                 [self setBusy:NO];
-                self.statusLabel.text = [NSString stringWithFormat:@"取得失敗: %@",
+                strongSelf.statusLabel.text = [NSString stringWithFormat:@"取得失敗: %@",
                     error.localizedDescription ?: @"ビルド情報が読めませんでした"];
                 return;
             }
-            self.expectedSHA256 = dl[@"checksums"][@"sha256"];
-            self.pendingJarName = dl[@"name"];
-            self.statusLabel.text = [NSString stringWithFormat:@"%@ をダウンロード中…", dl[@"name"]];
+            strongSelf.expectedSHA256 = dl[@"checksums"][@"sha256"];
+            strongSelf.pendingJarName = dl[@"name"];
+            strongSelf.statusLabel.text = [NSString stringWithFormat:@"%@ をダウンロード中…", dl[@"name"]];
             NSURLSession *session = [NSURLSession sessionWithConfiguration:
-                NSURLSessionConfiguration.defaultSessionConfiguration delegate:self delegateQueue:nil];
-            self.downloadTask = [session downloadTaskWithURL:[NSURL URLWithString:url]];
-            [self.downloadTask resume];
+                NSURLSessionConfiguration.defaultSessionConfiguration delegate:strongSelf delegateQueue:nil];
+            strongSelf.downloadTask = [session downloadTaskWithURL:[NSURL URLWithString:url]];
+            [strongSelf.downloadTask resume];
         });
     }] resume];
 }
