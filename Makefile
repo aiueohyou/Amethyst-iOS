@@ -328,7 +328,7 @@ assets:
 	echo '[Amethyst v$(VERSION)] assets - start'
 	if [ '$(IOS)' = '0' ] && [ '$(DETECTPLAT)' = 'Darwin' ]; then \
 		mkdir -p $(WORKINGDIR)/AngelAuraAmethyst.app/Base.lproj; \
-		for f in 1024x1024.png 1024x1024-Transparent.png 1024x1024-Monochrome-White.png; do \
+		for f in 1024x1024.png; do \
 			base64 -D -i $(SOURCEDIR)/Natives/AppIcon.b64 -o $(SOURCEDIR)/Natives/Assets.xcassets/AppIcon-Light.appiconset/$$f || exit 1; \
 		done; \
 		xcrun actool $(SOURCEDIR)/Natives/Assets.xcassets \
