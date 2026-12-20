@@ -273,7 +273,7 @@ native: dep_mg
 		-DCONFIG_RELEASE=$(RELEASE) \
 		..
 
-	cmake --build $(WORKINGDIR) --config $(CMAKE_BUILD_TYPE) -j$(JOBS)
+	cmake --build $(WORKINGDIR) --config $(CMAKE_BUILD_TYPE) -j$(JOBS) > /tmp/native.log 2>&1 || { grep -E 'error:|FAILED|ninja:' /tmp/native.log | head -20 | sed 's/^/::error::/'; tail -20 /tmp/native.log | sed 's/^/::error::/'; exit 1; }
 	#	--target awt_headless awt_xawt libOSMesaOverride.dylib tinygl4angle AngelAuraAmethyst
 	rm $(WORKINGDIR)/libawt_headless.dylib
 	echo '[Amethyst v$(VERSION)] native - end'
