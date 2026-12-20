@@ -184,11 +184,12 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
         // Paper 26.x needs Java 25, 1.21.x needs Java 21; the jar manifest
         // only reports the launcher class version, so enforce it here.
         NSString *jarName = [launchTarget lastPathComponent];
-        if ([jarName containsString:@"-26."]) {
-            minVersion = MAX(minVersion, 25);
-        } else {
-            minVersion = MAX(minVersion, 21);
-        }
+        // Always use Java 25 runtime: Paper's pre-release check rejects
+        // "-internal" builds only at the exact required version
+        // (26.2 on 25.0.4-internal hangs at "Unsupported Java detected"),
+        // while 1.21.11 (needs 21) on Java 25 passes it.
+        (void)jarName;
+        minVersion = MAX(minVersion, 25);
         gameDir = [NSString stringWithFormat:@"%s/server", getenv("AME_HOME")];
         NSFileManager *sfm = NSFileManager.defaultManager;
         [sfm createDirectoryAtPath:gameDir withIntermediateDirectories:YES attributes:nil error:nil];
@@ -318,6 +319,11 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
 
     // Setup Caciocavallo
     margv[++margc] = launchJar ? "-Djava.awt.headless=true" : "-Djava.awt.headless=false";
+    if (launchJar) {
+        margv[++margc] = "-DPaper.IgnoreJavaVersion=true";
+        margv[++margc] = "-Djava.security.egd=file:/dev/./urandom";
+        NSLog(@"[PaperServer] Paper flags: IgnoreJavaVersion, urandom entropy, nogui");
+    }
     margv[++margc] = "-Dcacio.font.fontmanager=sun.awt.X11FontManager";
     margv[++margc] = "-Dcacio.font.fontscaler=sun.font.FreetypeFontScaler";
     margv[++margc] = [NSString stringWithFormat:@"-Dcacio.managed.screensize=%dx%d", width, height].UTF8String;

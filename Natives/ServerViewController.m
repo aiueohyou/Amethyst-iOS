@@ -88,9 +88,15 @@
     self.view.backgroundColor = [UIColor colorWithRed:0.05 green:0.09 blue:0.07 alpha:1];
     UIApplication.sharedApplication.idleTimerDisabled = YES;
 
-    self.versions = @[@"26.2", @"1.21.11", @"1.21.4"];
-    self.selectedVersion = [[NSUserDefaults standardUserDefaults] stringForKey:@"mcserver.version"] ?: @"26.2";
-    if (![self.versions containsObject:self.selectedVersion]) self.selectedVersion = @"26.2";
+    self.versions = @[@"1.21.11", @"1.21.4", @"26.2"];
+    self.selectedVersion = [[NSUserDefaults standardUserDefaults] stringForKey:@"mcserver.version"] ?: @"1.21.11";
+    // 26.2 hangs on the bundled 25.0.4-internal JRE (Paper pre-release
+    // check); migrate stored selection to 1.21.11 once.
+    if (![[NSUserDefaults standardUserDefaults] boolForKey:@"mcserver.migrated12111"]) {
+        [[NSUserDefaults standardUserDefaults] setBool:YES forKey:@"mcserver.migrated12111"];
+        if ([self.selectedVersion isEqualToString:@"26.2"]) self.selectedVersion = @"1.21.11";
+    }
+    if (![self.versions containsObject:self.selectedVersion]) self.selectedVersion = @"1.21.11";
 
     UILabel *title = [self makeLabel:@"マイクラサーバー" size:34 bold:YES];
     UILabel *subtitle = [self makeLabel:@"PaperサーバーをこのiPhoneで起動（前面表示中のみ稼働）" size:14 bold:NO];
