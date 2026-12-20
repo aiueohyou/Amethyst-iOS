@@ -79,7 +79,7 @@ static const long long kMaxEditableBytes = 8LL * 1024 * 1024;
         [self.statusLabel.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
         [self.statusLabel.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
         [self.statusLabel.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-8],
-        [self.statusLabel.heightAnchor constraintEqualToConstant:20],
+        [self.statusLabel.heightAnchor constraintEqualToConstant:20]
     ]];
 
     UIBarButtonItem *save = [[UIBarButtonItem alloc] initWithTitle:@"保存"

@@ -84,7 +84,7 @@
         [self.chevronView.trailingAnchor constraintEqualToAnchor:margins.trailingAnchor],
         [self.chevronView.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
         [self.chevronView.widthAnchor constraintEqualToConstant:12],
-        [self.chevronView.heightAnchor constraintEqualToConstant:18],
+        [self.chevronView.heightAnchor constraintEqualToConstant:18]
     ]];
     return self;
 }
@@ -151,7 +151,7 @@
         [self.tableView.topAnchor constraintEqualToAnchor:self.view.topAnchor],
         [self.tableView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [self.tableView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [self.tableView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+        [self.tableView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]
     ]];
 }
 

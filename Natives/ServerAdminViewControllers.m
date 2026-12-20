@@ -122,7 +122,7 @@ static UIImage *MCAdminSymbol(NSString *name, NSString *fallback) {
     [alert.view addSubview:spinner];
     [NSLayoutConstraint activateConstraints:@[
         [spinner.centerXAnchor constraintEqualToAnchor:alert.view.centerXAnchor],
-        [spinner.bottomAnchor constraintEqualToAnchor:alert.view.bottomAnchor constant:-24],
+        [spinner.bottomAnchor constraintEqualToAnchor:alert.view.bottomAnchor constant:-24]
     ]];
     [spinner startAnimating];
     [self presentViewController:alert animated:YES completion:nil];

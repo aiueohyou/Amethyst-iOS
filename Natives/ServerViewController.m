@@ -78,7 +78,7 @@
         [content.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16],
         [content.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16],
         [content.topAnchor constraintEqualToAnchor:card.topAnchor constant:16],
-        [content.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-16],
+        [content.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-16]
     ]];
     return card;
 }
@@ -242,7 +242,7 @@
         [stack.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-16],
         [stack.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:16],
         [stack.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-16],
-        [stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-32],
+        [stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-32]
     ]];
 
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(refreshStatus)

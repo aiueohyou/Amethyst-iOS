@@ -109,7 +109,7 @@ static const unsigned long long kInitialTailBytes = 128 * 1024;
     [NSLayoutConstraint activateConstraints:@[
         [self.searchBar.topAnchor constraintEqualToAnchor:safe.topAnchor],
         [self.searchBar.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
-        [self.searchBar.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
+        [self.searchBar.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor]
     ]];
 }
 
@@ -131,7 +131,7 @@ static const unsigned long long kInitialTailBytes = 128 * 1024;
     [NSLayoutConstraint activateConstraints:@[
         [self.tableView.topAnchor constraintEqualToAnchor:self.searchBar.bottomAnchor],
         [self.tableView.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
-        [self.tableView.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
+        [self.tableView.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor]
     ]];
 }
 
@@ -179,7 +179,7 @@ static const unsigned long long kInitialTailBytes = 128 * 1024;
         [self.bannerCopyButton.bottomAnchor constraintEqualToAnchor:self.bannerView.bottomAnchor constant:-8],
         [self.bannerButton.widthAnchor constraintEqualToConstant:120],
         [self.bannerCopyButton.widthAnchor constraintEqualToConstant:120]
-    ]);
+    ]];
     // Lower priority so the height-0 (hidden) state can collapse the banner.
     NSLayoutConstraint *labelTop =
         [self.bannerLabel.topAnchor constraintEqualToAnchor:self.bannerView.topAnchor constant:8];
@@ -264,7 +264,7 @@ static const unsigned long long kInitialTailBytes = 128 * 1024;
         [self.commandField.bottomAnchor constraintEqualToAnchor:self.commandBar.bottomAnchor constant:-8],
         [send.leadingAnchor constraintEqualToAnchor:self.commandField.trailingAnchor constant:8],
         [send.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12],
-        [send.centerYAnchor constraintEqualToAnchor:self.commandField.centerYAnchor],
+        [send.centerYAnchor constraintEqualToAnchor:self.commandField.centerYAnchor]
     ]];
 }
 
@@ -282,7 +282,7 @@ static const unsigned long long kInitialTailBytes = 128 * 1024;
         [self.toastLabel.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
         [self.toastLabel.bottomAnchor constraintEqualToAnchor:self.commandBar.topAnchor constant:-16],
         [self.toastLabel.widthAnchor constraintGreaterThanOrEqualToConstant:180],
-        [self.toastLabel.heightAnchor constraintEqualToConstant:36],
+        [self.toastLabel.heightAnchor constraintEqualToConstant:36]
     ]];
 }
 

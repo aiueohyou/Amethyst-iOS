@@ -65,7 +65,7 @@ typedef NS_ENUM(NSInteger, MCSettingsSwitchTag) {
         [textView.topAnchor constraintEqualToAnchor:safe.topAnchor],
         [textView.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
         [textView.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
-        [textView.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
+        [textView.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor]
     ]];
 }
 
