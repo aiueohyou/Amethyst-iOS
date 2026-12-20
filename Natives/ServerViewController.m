@@ -16,6 +16,8 @@
 @property(nonatomic) UIButton *versionButton;
 @property(nonatomic) UIButton *downloadButton;
 @property(nonatomic) UIButton *startButton;
+@property(nonatomic) UIButton *playitButton;
+@property(nonatomic) UILabel *playitLabel;
 @property(nonatomic) UIProgressView *progressView;
 @property(nonatomic) NSArray<NSString *> *versions;
 @property(nonatomic) NSString *selectedVersion;
@@ -110,6 +112,9 @@
     self.startButton = [self makeButton:@"サーバー起動"
         color:[UIColor colorWithRed:0.20 green:0.65 blue:0.30 alpha:1]
         action:@selector(startServer)];
+    self.playitButton = [self makeButton:@""
+        color:[UIColor colorWithRed:0.35 green:0.25 blue:0.55 alpha:1]
+        action:@selector(togglePlayit)];
     UIButton *stopButton = [self makeButton:@"停止（アプリを終了）"
         color:[UIColor colorWithRed:0.55 green:0.20 blue:0.20 alpha:1]
         action:@selector(stopServer)];
@@ -124,16 +129,21 @@
     [self.lanLabel addGestureRecognizer:[[UITapGestureRecognizer alloc]
         initWithTarget:self action:@selector(copyLANAddress)]];
 
+    self.playitLabel = [self makeLabel:@"" size:13 bold:NO];
+    self.playitLabel.textColor = [UIColor colorWithRed:0.75 green:0.85 blue:1 alpha:1];
+
     UILabel *note = [self makeLabel:
         @"参加方法: 同じWi-FiのJava版から上のアドレスで接続\n"
+         "playit有効時は公式プラグインがJVM内で動き、公開アドレスがコンソールに出ます\n"
+         "初回はコンソールのclaimリンクを開いてplayit.ggアカウントと連携してください\n"
          "JIT有効化（StikDebug）＋開発証明書系の署名が必要です\n"
          "Based on Amethyst-iOS (GPL-3.0)" size:12 bold:NO];
     note.textColor = [UIColor colorWithWhite:0.6 alpha:1];
 
     UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[
         title, subtitle, self.versionButton, self.downloadButton,
-        self.progressView, self.startButton, stopButton,
-        self.statusLabel, self.lanLabel, note]];
+        self.progressView, self.playitButton, self.startButton, stopButton,
+        self.statusLabel, self.lanLabel, self.playitLabel, note]];
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = 16;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -163,6 +173,74 @@
     self.lanLabel.text = ip
         ? [NSString stringWithFormat:@"LANアドレス: %@:25565（タップでコピー）", ip]
         : @"LANアドレス: Wi-Fi未接続";
+    BOOL playit = [self playitEnabled];
+    [self.playitButton setTitle:playit
+        ? @"playit.gg公開: ON（タップでOFF）"
+        : @"playit.gg公開: OFF（タップでON）"
+        forState:UIControlStateNormal];
+    BOOL pluginExists = [NSFileManager.defaultManager fileExistsAtPath:[self playitPluginPath]];
+    self.playitLabel.text = !playit
+        ? @"playit: 無効（LAN内のみ）"
+        : pluginExists
+            ? @"playit: 公式プラグイン導入済み。起動後コンソールに公開アドレス／claimリンクが出ます"
+            : @"playit: 起動時に公式プラグイン（v0.2.0）を自動ダウンロードします";
+}
+
+- (BOOL)playitEnabled {
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    if (![defaults objectForKey:@"mcserver.playit"]) return YES;
+    return [defaults boolForKey:@"mcserver.playit"];
+}
+
+- (void)togglePlayit {
+    [[NSUserDefaults standardUserDefaults] setBool:![self playitEnabled]
+        forKey:@"mcserver.playit"];
+    [self refreshStatus];
+}
+
+- (NSString *)playitPluginPath {
+    NSString *pluginsDir = [[self serverDir] stringByAppendingPathComponent:@"plugins"];
+    [NSFileManager.defaultManager createDirectoryAtPath:pluginsDir
+        withIntermediateDirectories:YES attributes:nil error:nil];
+    return [pluginsDir stringByAppendingPathComponent:@"playit-minecraft-plugin.jar"];
+}
+
+// The playit agent binary cannot exec on iOS, so use the official
+// playit-minecraft-plugin (pure Java, runs inside the Paper JVM).
+// Pinned release + SHA-256 verified before install.
+- (void)ensurePlayitPlugin:(void (^)(BOOL ok))completion {
+    static NSString *const kURL =
+        @"https://github.com/playit-cloud/playit-minecraft-plugin/releases/download/v0.2.0/playit-minecraft-plugin.jar";
+    static NSString *const kSHA256 =
+        @"317b0311f8e9e9de25fd883ced8ff7c06845bbba56ca96b0ad0141358ae5fe88";
+    NSString *dest = [self playitPluginPath];
+    if ([NSFileManager.defaultManager fileExistsAtPath:dest] &&
+        [[self sha256OfFile:dest] isEqualToString:kSHA256]) {
+        completion(YES);
+        return;
+    }
+    self.statusLabel.text = @"playit公式プラグインをダウンロード中…";
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:kURL]];
+    [req setValue:@"MinecraftServer-iOS (github.com/aiueohyou/Amethyst-iOS)"
+        forHTTPHeaderField:@"User-Agent"];
+    __weak typeof(self) weakSelf = self;
+    [[NSURLSession.sharedSession dataTaskWithRequest:req
+        completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            ServerViewController *strongSelf = weakSelf;
+            if (!strongSelf) return;
+            NSString *tmp = [dest stringByAppendingString:@".tmp"];
+            BOOL ok = NO;
+            if (!error && data.length && [data writeToFile:tmp atomically:YES] &&
+                [[strongSelf sha256OfFile:tmp] isEqualToString:kSHA256]) {
+                [NSFileManager.defaultManager removeItemAtPath:dest error:nil];
+                ok = [NSFileManager.defaultManager moveItemAtPath:tmp toPath:dest error:nil];
+            }
+            if (!ok) [NSFileManager.defaultManager removeItemAtPath:tmp error:nil];
+            NSLog(@"[MinecraftServer] playit plugin install: %@", ok ? @"OK" : @"FAILED");
+            completion(ok);
+        });
+    }] resume];
 }
 
 - (void)copyLANAddress {
@@ -196,6 +274,7 @@
     self.downloadButton.enabled = !busy;
     self.startButton.enabled = !busy;
     self.versionButton.enabled = !busy;
+    self.playitButton.enabled = !busy;
     self.progressView.hidden = !busy;
     if (!busy) self.progressView.progress = 0;
 }
@@ -356,6 +435,23 @@
         self.statusLabel.text = @"先にPaperをダウンロードしてください";
         return;
     }
+    if ([self playitEnabled]) {
+        __weak typeof(self) weakSelf = self;
+        [self ensurePlayitPlugin:^(BOOL ok) {
+            ServerViewController *strongSelf = weakSelf;
+            if (!strongSelf) return;
+            if (!ok) {
+                strongSelf.statusLabel.text =
+                    @"playitプラグイン取得失敗。LANのみで起動します";
+            }
+            [strongSelf launchJVMWithJar:jar];
+        }];
+        return;
+    }
+    [self launchJVMWithJar:jar];
+}
+
+- (void)launchJVMWithJar:(NSString *)jar {
     [self invokeAfterJITEnabled:^{
         JavaGUIViewController *vc = [[JavaGUIViewController alloc] init];
         vc.filepath = jar;
