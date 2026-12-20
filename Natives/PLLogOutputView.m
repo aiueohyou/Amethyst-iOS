@@ -48,10 +48,34 @@ static PLLogOutputView* current;
     [self addSubview:self.logTableView];
     [self addSubview:self.navigationBar];
 
-    canAppendToLog = YES;
+    current = self;
+
+    // Seed with the tail of latestlog.txt: lines written before this view
+    // existed (pre-init, JIT, early JVM) would otherwise never be shown.
+    NSString *latestlogPath = [NSString stringWithFormat:@"%s/latestlog.txt", getenv("AME_HOME")];
+    NSString *existing = [NSString stringWithContentsOfFile:latestlogPath
+        encoding:NSUTF8StringEncoding error:nil];
+    if (existing.length) {
+        NSArray *lines = [existing componentsSeparatedByCharactersInSet:
+            NSCharacterSet.newlineCharacterSet];
+        NSUInteger start = lines.count > 200 ? lines.count - 200 : 0;
+        for (NSUInteger i = start; i < lines.count; i++) {
+            if ([lines[i] length]) [logLines addObject:lines[i]];
+        }
+    }
+    [logLines addObject:@"[MinecraftServer] ログ表示開始（左上ボタンで一時停止/再開）"];
+    [self.logTableView reloadData];
+    if (logLines.count) {
+        [self.logTableView scrollToRowAtIndexPath:
+            [NSIndexPath indexPathForRow:logLines.count - 1 inSection:0]
+            atScrollPosition:UITableViewScrollPositionBottom animated:NO];
+    }
+
+    // actionStartStopLogOutput toggles the flag; start from NO so the
+    // initial state is "appending" (pause icon), not silently paused.
+    canAppendToLog = NO;
     [self actionStartStopLogOutput];
 
-    current = self;
     return self;
 }
 
@@ -140,7 +164,7 @@ static PLLogOutputView* current;
 }
 
 + (void)_appendToLog:(NSString *)line {
-    if (line.length == 0) {
+    if (line.length == 0 || !current || !logLines) {
         return;
     }
 

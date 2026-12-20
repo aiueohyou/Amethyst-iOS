@@ -292,6 +292,7 @@ void AWTInputBridge_sendKey(int keycode) {
     [self loadCustomControls];
 
     self.logOutputView = [[PLLogOutputView alloc] initWithFrame:self.view.frame];
+    [PLLogOutputView appendToLog:@"[MinecraftServer] コンソール準備完了。JVMを起動します…"];
     self.logOutputView.navController.additionalSafeAreaInsets = self.view.safeAreaInsets;
     [self addChildViewController:self.logOutputView.navController];
     [self.view addSubview:self.logOutputView.navController.view];
@@ -314,8 +315,12 @@ void AWTInputBridge_sendKey(int keycode) {
 
     
 dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        launchJVM(nil, self.filepath, windowWidth, windowHeight, _requiredJavaVersion);
+        NSLog(@"[MinecraftServer] JVM起動中（Java %d以上）: %@", _requiredJavaVersion, self.filepath);
+        int code = launchJVM(nil, self.filepath, windowWidth, windowHeight, _requiredJavaVersion);
         _requiredJavaVersion = 0;
+        NSLog(@"[MinecraftServer] JVMが終了しました（code=%d）。エラー行を確認してください", code);
+        [PLLogOutputView appendToLog:[NSString stringWithFormat:
+            @"[MinecraftServer] JVMが終了しました（code=%d）", code]];
     });
 }
 

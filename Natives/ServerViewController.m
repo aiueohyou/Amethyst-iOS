@@ -178,7 +178,10 @@
                 [self refreshStatus];
             }]];
     }
-    [alert addAction:[UIAlertAction actionWithTitle:@"キャンセル" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"キャンセル" style:UIAlertActionStyleCancel
+        handler:^(UIAlertAction *action) {
+            self.statusLabel.text = @"起動をキャンセルしました（JIT未有効化）";
+        }]];
     alert.popoverPresentationController.sourceView = self.versionButton;
     [self presentViewController:alert animated:YES completion:nil];
 }
@@ -297,9 +300,11 @@
 
 - (void)invokeAfterJITEnabled:(void (^)(void))handler {
     if (isJITEnabled(false)) {
+        self.statusLabel.text = @"JIT有効。JVMを起動中…";
         handler();
         return;
     }
+    self.statusLabel.text = @"JIT有効化待ち… StikDebugで有効化してください";
     if (@available(iOS 17.4, *)) {
         NSString *scriptDataString = @"";
         NSData *scriptData = [NSData dataWithContentsOfFile:
@@ -326,7 +331,14 @@
         dispatch_async(dispatch_get_main_queue(), ^{
             BOOL enabled = isJITEnabled(false);
             [alert dismissViewControllerAnimated:YES completion:^{
-                if (enabled) handler();
+                if (enabled) {
+                    self.statusLabel.text = @"JIT有効。JVMを起動中…";
+                    handler();
+                } else if (![self.statusLabel.text containsString:@"キャンセル"]) {
+                    self.statusLabel.text =
+                        @"エラー: JITを有効化できませんでした。署名（AltStore等の開発証明書系）と"
+                         "StikDebugのスクリプト割り当て（universal.js）を確認してください";
+                }
             }];
         });
     });
@@ -346,7 +358,8 @@
             return;
         }
         vc.modalPresentationStyle = UIModalPresentationFullScreen;
-        NSLog(@"[MinecraftServer] launching %@ (LAN: %@)", jar, [self lanAddress]);
+        self.statusLabel.text = @"JVM起動中… コンソールにログが流れます";
+        NSLog(@"[MinecraftServer] JVM起動中: %@ (LAN: %@)", jar, [self lanAddress]);
         [self presentViewController:vc animated:YES completion:^{
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 600 * NSEC_PER_MSEC),
                 dispatch_get_main_queue(), ^{
