@@ -18,7 +18,7 @@ jobs:
           submodules: recursive
 
       - name: Install build tools
-        run: brew install cmake ldid gmake
+        run: brew install cmake ldid make
 
       - name: Set up JDK 8 (boot JDK required by Makefile)
         uses: actions/setup-java@v4
