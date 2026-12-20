@@ -1,3 +1,18 @@
+# マイクラサーバー (MinecraftServer for iOS) — fork of Amethyst-iOS
+
+Standalone Paper server app for iPhone: pick a Paper version, download it
+(official PaperMC Fill API, SHA-256 verified), tap start, join from Java
+Edition on the same Wi-Fi at `<iPhone IP>:25565`. Foreground only.
+Requires JIT (StikDebug) and a development-certificate style signature
+(SideStore/AltStore); enterprise-certificate signing (e.g. typical ESign
+certs) likely cannot enable JIT.
+
+This is a fork of Angel Aura Amethyst (below), licensed GPL-3.0; see LICENSE.
+Bundle ID: `jp.hyou.mcserver`. The Amethyst launcher UI is replaced by a
+minimal server UI (`Natives/ServerViewController.m`); the JVM/JIT runtime
+is Amethyst's.
+
+---
 # Angel Aura Amethyst (iOS)
 [![Development build](https://github.com/AngelAuraMC/Amethyst-iOS/actions/workflows/development.yml/badge.svg?branch=main)](https://github.com/AngelAuraMC/Amethyst-iOS/actions/workflows/development.yml)
 [![Crowdin](https://badges.crowdin.net/angelauramc/localized.svg)](https://crowdin.com/project/angelauramc)

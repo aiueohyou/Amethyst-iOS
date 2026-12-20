@@ -319,6 +319,12 @@ dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
     });
 }
 
+- (void)showLogOutput {
+    if (self.logOutputView.navController.view.hidden) {
+        [self.logOutputView actionToggleLogOutput];
+    }
+}
+
 - (void)loadCustomControls {
     NSMutableDictionary *dict = [[NSMutableDictionary alloc] init];
     dict[@"version"] = @(4);

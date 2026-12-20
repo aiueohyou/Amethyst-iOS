@@ -52,11 +52,12 @@
                 @"0": @{
                     @"1_16_5_older": @"8",
                     @"1_17_newer": @"17",
-                    @"execute_jar": @"8"
+                    @"execute_jar": @"25"
                 }.mutableCopy,
                 @"8": @"internal",
                 @"17": @"internal",
-                @"21": @"internal"
+                @"21": @"internal",
+                @"25": @"internal"
             }.mutableCopy,
             @"java_args": @"",
             @"env_variables": @"",

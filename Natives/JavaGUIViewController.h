@@ -9,4 +9,5 @@
 @property(nonatomic, readonly) int requiredJavaVersion;
 
 - (void)setHitEnterAfterWindowShown:(BOOL)hitEnter;
+- (void)showLogOutput;
 @end
