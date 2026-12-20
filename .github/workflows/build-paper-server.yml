@@ -1,0 +1,51 @@
+name: Build Paper Server IPA (experimental)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install build tools
+        run: brew install cmake ldid gmake
+
+      - name: Set up JDK 8 (boot JDK required by Makefile)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '8'
+
+      - name: Build unsigned IPA
+        run: |
+          export PATH=/opt/homebrew/bin:$PATH
+          export BOOTJDK=$JAVA_HOME/bin
+          gmake -j$(sysctl -n hw.ncpu) package PLATFORM=2 RELEASE=1
+          ls -lh artifacts/
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: paper-server-ipa
+          path: artifacts/*.ipa
+          retention-days: 14
+
+      - name: Publish IPA to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          IPA=$(ls artifacts/*.ipa | head -1)
+          gh release create "build-${{ github.run_number }}" "$IPA" \
+            --title "Paper server IPA build ${{ github.run_number }}" \
+            --notes "Experimental Amethyst fork (GPL-3.0). Unsigned; sign with development certificate for JIT." \
+            || gh release upload "build-${{ github.run_number }}" "$IPA" --clobber
