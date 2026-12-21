@@ -15,6 +15,85 @@
 #include <stdlib.h>
 #include <unistd.h>
 
+
+// Small line chart for measured metrics history (real samples only;
+// -1 values are gaps). Draws nothing but a baseline when empty.
+@interface MCChartView : UIView
+@property(nonatomic, copy) NSArray<NSNumber *> *values;
+@property(nonatomic) double maxValue;      // <=0 = auto (min 1)
+@property(nonatomic, strong) UIColor *lineColor;
+@end
+
+@implementation MCChartView
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        self.backgroundColor = UIColor.clearColor;
+        self.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.heightAnchor constraintEqualToConstant:44].active = YES;
+    }
+    return self;
+}
+- (void)setValues:(NSArray<NSNumber *> *)values {
+    _values = [values copy];
+    [self setNeedsDisplay];
+}
+- (void)drawRect:(CGRect)rect {
+    CGContextRef ctx = UIGraphicsGetCurrentContext();
+    CGFloat w = rect.size.width, h = rect.size.height;
+    // Baseline + mid gridline.
+    [MCCardBorderColor() setStroke];
+    CGContextSetLineWidth(ctx, 1);
+    CGContextMoveToPoint(ctx, 0, h - 1);
+    CGContextAddLineToPoint(ctx, w, h - 1);
+    CGContextMoveToPoint(ctx, 0, h / 2);
+    CGContextAddLineToPoint(ctx, w, h / 2);
+    CGContextStrokePath(ctx);
+    if (self.values.count < 2) return;
+    double maxV = self.maxValue;
+    if (maxV <= 0) {
+        maxV = 1;
+        for (NSNumber *n in self.values) {
+            if (n.doubleValue > maxV) maxV = n.doubleValue;
+        }
+        maxV *= 1.15;
+    }
+    UIColor *color = self.lineColor ?: MCAccentColor();
+    // Filled area under the line.
+    UIBezierPath *fill = [UIBezierPath bezierPath];
+    UIBezierPath *line = [UIBezierPath bezierPath];
+    BOOL started = NO;
+    NSUInteger count = self.values.count;
+    for (NSUInteger i = 0; i < count; i++) {
+        double v = self.values[i].doubleValue;
+        CGFloat x = w * (CGFloat)i / (CGFloat)(count - 1);
+        if (v < 0) { started = NO; continue; }
+        double ratio = v / maxV;
+        if (ratio > 1) ratio = 1;
+        CGFloat y = (h - 4) * (1 - (CGFloat)ratio) + 2;
+        if (!started) {
+            [line moveToPoint:CGPointMake(x, y)];
+            [fill moveToPoint:CGPointMake(x, h - 1)];
+            [fill addLineToPoint:CGPointMake(x, y)];
+            started = YES;
+        } else {
+            [line addLineToPoint:CGPointMake(x, y)];
+            [fill addLineToPoint:CGPointMake(x, y)];
+        }
+        if (i == count - 1 || self.values[i + 1].doubleValue < 0) {
+            [fill addLineToPoint:CGPointMake(x, h - 1)];
+            [fill closePath];
+        }
+    }
+    [[color colorWithAlphaComponent:0.18] setFill];
+    [fill fill];
+    [color setStroke];
+    line.lineWidth = 2;
+    line.lineJoinStyle = kCGLineJoinRound;
+    [line stroke];
+}
+@end
+
 @interface ServerViewController () <NSURLSessionDownloadDelegate>
 @property(nonatomic) UILabel *serverNameLabel;
 @property(nonatomic) UILabel *badgeLabel;
@@ -40,6 +119,15 @@
 @property(nonatomic) NSString *expectedSHA256;
 @property(nonatomic) NSString *pendingJarName;
 @property(nonatomic) NSTimer *statsTimer;
+@property(nonatomic) MCChartView *cpuChart;
+@property(nonatomic) MCChartView *tpsChart;
+@property(nonatomic) MCChartView *playersChart;
+@property(nonatomic) MCChartView *memoryChart;
+@property(nonatomic) UILabel *cpuChartValue;
+@property(nonatomic) UILabel *tpsChartValue;
+@property(nonatomic) UILabel *playersChartValue;
+@property(nonatomic) UILabel *memoryChartValue;
+@property(nonatomic) UILabel *chartsNote;
 @end
 
 @implementation ServerViewController
@@ -98,6 +186,17 @@
     b.layer.borderColor = MCCardBorderColor().CGColor;
     [b.heightAnchor constraintEqualToConstant:64].active = YES;
     return b;
+}
+
+
+- (UIView *)chartRow:(NSString *)title
+               chart:(MCChartView *)chart
+               value:(UILabel *)value {
+    UILabel *t = MCMakeLabel(title, 12, UIFontWeightSemibold,
+                             MCTextSecondaryColor());
+    value.textAlignment = NSTextAlignmentRight;
+    UIStackView *head = [self row:@[t, value] spacing:8];
+    return [self stack:@[head, chart] spacing:2];
 }
 
 #pragma mark - Lifecycle
@@ -199,6 +298,30 @@
         stateRow, versionRow, self.downloadButton, self.progressView,
         self.statusLabel, powerRow, statsRow] spacing:14]];
 
+    // Metrics graphs card (CPU / TPS / players / memory, real samples)
+    self.cpuChart = [[MCChartView alloc] init];
+    self.cpuChart.lineColor = MCAccentColor();
+    self.tpsChart = [[MCChartView alloc] init];
+    self.tpsChart.lineColor = [UIColor colorWithRed:0.35 green:0.75 blue:1.0 alpha:1];
+    self.tpsChart.maxValue = 20;
+    self.playersChart = [[MCChartView alloc] init];
+    self.playersChart.lineColor = MCWarningColor();
+    self.memoryChart = [[MCChartView alloc] init];
+    self.memoryChart.lineColor = [UIColor colorWithRed:0.75 green:0.55 blue:1.0 alpha:1];
+    self.cpuChartValue = MCMakeLabel(@"--%", 13, UIFontWeightBold, MCTextPrimaryColor());
+    self.tpsChartValue = MCMakeLabel(@"--", 13, UIFontWeightBold, MCTextPrimaryColor());
+    self.playersChartValue = MCMakeLabel(@"--人", 13, UIFontWeightBold, MCTextPrimaryColor());
+    self.memoryChartValue = MCMakeLabel(@"--", 13, UIFontWeightBold, MCTextPrimaryColor());
+    self.chartsNote = MCMakeLabel(@"サーバー停止中（起動するとグラフが表示されます）",
+        12, UIFontWeightRegular, MCTextSecondaryColor());
+    UIView *chartsCard = [self cardWithContent:[self stack:@[
+        MCMakeSectionLabel(@"グラフ（直近6分）"),
+        [self chartRow:@"CPU使用率" chart:self.cpuChart value:self.cpuChartValue],
+        [self chartRow:@"TPS" chart:self.tpsChart value:self.tpsChartValue],
+        [self chartRow:@"プレイヤー人数" chart:self.playersChart value:self.playersChartValue],
+        [self chartRow:@"メモリ" chart:self.memoryChart value:self.memoryChartValue],
+        self.chartsNote] spacing:10]];
+
     // Connection card
     UILabel *connTitle = MCMakeSectionLabel(@"接続情報");
     self.lanValueLabel = MCMakeLabel(@"", 15, UIFontWeightSemibold, MCTextPrimaryColor());
@@ -243,7 +366,7 @@
          "Based on Amethyst-iOS (GPL-3.0)", 12, UIFontWeightRegular, MCTextSecondaryColor());
     note.numberOfLines = 0;
 
-    UIStackView *stack = [self stack:@[header, serverListButton, mainCard, connCard, quickTitle, quickRow1, quickRow2, note] spacing:16];
+    UIStackView *stack = [self stack:@[header, serverListButton, mainCard, chartsCard, connCard, quickTitle, quickRow1, quickRow2, note] spacing:16];
     UIScrollView *scroll = [[UIScrollView alloc] init];
     scroll.translatesAutoresizingMaskIntoConstraints = NO;
     scroll.alwaysBounceVertical = YES;
@@ -361,6 +484,58 @@
         vm_deallocate(mach_task_self(), (vm_address_t)threads, threadCount * sizeof(thread_t));
         self.cpuLabel.text = [NSString stringWithFormat:@"%.0f%%", total * 100.0];
     }
+    [self refreshCharts];
+}
+
+- (void)refreshCharts {
+    ServerState *state = ServerState.shared;
+    NSArray<NSDictionary *> *history = state.metricsHistory;
+    if (!state.jvmStarted || !history.count) {
+        self.cpuChart.values = @[];
+        self.tpsChart.values = @[];
+        self.playersChart.values = @[];
+        self.memoryChart.values = @[];
+        self.cpuChartValue.text = @"--%";
+        self.tpsChartValue.text = @"--";
+        self.playersChartValue.text = @"--人";
+        self.memoryChartValue.text = @"--";
+        self.chartsNote.text = state.jvmStarted
+            ? @"計測中…"
+            : @"サーバー停止中（起動するとグラフが表示されます）";
+        return;
+    }
+    NSMutableArray *cpu = [NSMutableArray array];
+    NSMutableArray *tps = [NSMutableArray array];
+    NSMutableArray *players = [NSMutableArray array];
+    NSMutableArray *mem = [NSMutableArray array];
+    for (NSDictionary *sample in history) {
+        [cpu addObject:sample[@"cpu"]];
+        [tps addObject:sample[@"tps"]];
+        [players addObject:sample[@"players"]];
+        [mem addObject:@([sample[@"mem"] doubleValue] / 1073741824.0)];
+    }
+    self.cpuChart.values = cpu;
+    self.tpsChart.values = tps;
+    self.playersChart.values = players;
+    self.memoryChart.values = mem;
+    self.cpuChartValue.text =
+        [NSString stringWithFormat:@"%.0f%%", state.latestCPUPercent];
+    self.tpsChartValue.text = state.latestTPS
+        ? [NSString stringWithFormat:@"%.1f / 20", state.latestTPS.doubleValue]
+        : (state.serverReady ? @"取得中…" : @"起動中…");
+    if (state.latestPlayerCount >= 0) {
+        self.playersChartValue.text = state.maxPlayers > 0
+            ? [NSString stringWithFormat:@"%ld / %ld人",
+                (long)state.latestPlayerCount, (long)state.maxPlayers]
+            : [NSString stringWithFormat:@"%ld人",
+                (long)state.latestPlayerCount];
+    } else {
+        self.playersChartValue.text = state.serverReady ? @"取得中…" : @"--人";
+    }
+    self.memoryChartValue.text = MCFormatBytes(state.latestMemoryBytes);
+    self.chartsNote.text = state.serverReady
+        ? @"TPS・人数は15秒ごとに自動取得（コンソールには表示されません）"
+        : @"起動中… TPS・人数は起動完了後に表示されます";
 }
 
 #pragma mark - Navigation

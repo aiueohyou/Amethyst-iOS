@@ -22,10 +22,13 @@
     UINavigationController *nav =
         [[UINavigationController alloc] initWithRootViewController:vc];
     MCApplyNavigationStyle(nav);
+    // Icon only (no text label); selection shows via tint colour.
     nav.tabBarItem = [[UITabBarItem alloc]
-        initWithTitle:title
+        initWithTitle:nil
                 image:[UIImage systemImageNamed:symbol]
         selectedImage:[UIImage systemImageNamed:symbol]];
+    nav.tabBarItem.accessibilityLabel = title;
+    nav.tabBarItem.imageInsets = UIEdgeInsetsMake(6, 0, -6, 0);
     return nav;
 }
 

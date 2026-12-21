@@ -363,8 +363,9 @@ static const unsigned long long kInitialTailBytes = 128 * 1024;
         NSMutableArray<NSString *> *added = [NSMutableArray array];
         for (NSString *line in newLines) {
             if (!line.length) continue;
+            // Automatic TPS/list replies feed the graphs only.
+            if ([[ServerState shared] ingestLogLine:line]) continue;
             [added addObject:line];
-            [[ServerState shared] ingestLogLine:line];
         }
         if (!added.count) return;
         [self appendLines:added];
