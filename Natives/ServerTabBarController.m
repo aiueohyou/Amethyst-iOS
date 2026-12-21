@@ -1,4 +1,4 @@
-// Root tab bar: ホーム / コンソール / 管理 / ファイル / 設定.
+// Root tab bar (icon only): ホーム / コンソール / 管理 / ファイル / 設定.
 // GPL-3.0; see LICENSE in the repository root.
 #import "ServerTabBarController.h"
 #import "ConsoleViewController.h"
