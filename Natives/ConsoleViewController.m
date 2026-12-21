@@ -19,6 +19,8 @@ static const unsigned long long kInitialTailBytes = 128 * 1024;
 @property(nonatomic, strong) UILabel *bannerLabel;
 @property(nonatomic, strong) UIButton *bannerButton;
 @property(nonatomic, strong) UIButton *bannerCopyButton;
+@property(nonatomic, strong) UIButton *bannerEyeButton;
+@property(nonatomic) BOOL bannerAddressVisible;
 @property(nonatomic, strong) UIImageView *bannerQRView;
 @property(nonatomic, strong) UIView *commandBar;
 @property(nonatomic, strong) UITextField *commandField;
@@ -104,6 +106,10 @@ static const unsigned long long kInitialTailBytes = 128 * 1024;
         self.searchBar.searchTextField.textColor = MCTextPrimaryColor();
         self.searchBar.searchTextField.backgroundColor = MCCardColor();
     }
+    if (@available(iOS 13.0, *)) {
+        self.searchBar.searchTextField.inputAccessoryView =
+            [self keyboardDismissAccessory];
+    }
     [self.view addSubview:self.searchBar];
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
@@ -151,6 +157,13 @@ static const unsigned long long kInitialTailBytes = 128 * 1024;
     // Claim QR so the link can be opened on another device without
     // leaving the app (leaving suspends the server). Runtime only;
     // the claim code is never stored by the app.
+    self.bannerAddressVisible = NO;
+    self.bannerEyeButton = MCMakeCompactButton(@"", @"eye.slash",
+        MCCardBorderColor(), MCTextPrimaryColor(), self,
+        @selector(toggleBannerAddress));
+    self.bannerEyeButton.accessibilityLabel = @"公開アドレスの表示切替";
+    self.bannerEyeButton.hidden = YES;
+    [self.bannerEyeButton.widthAnchor constraintEqualToConstant:52].active = YES;
     self.bannerQRView = [[UIImageView alloc] init];
     self.bannerQRView.translatesAutoresizingMaskIntoConstraints = NO;
     self.bannerQRView.backgroundColor = UIColor.whiteColor;
@@ -161,6 +174,7 @@ static const unsigned long long kInitialTailBytes = 128 * 1024;
     [self.bannerView addSubview:self.bannerLabel];
     [self.bannerView addSubview:self.bannerButton];
     [self.bannerView addSubview:self.bannerCopyButton];
+    [self.bannerView addSubview:self.bannerEyeButton];
     [self.view addSubview:self.bannerView];
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
@@ -171,7 +185,9 @@ static const unsigned long long kInitialTailBytes = 128 * 1024;
         [self.bannerQRView.widthAnchor constraintEqualToConstant:84],
         [self.bannerQRView.heightAnchor constraintEqualToConstant:84],
         [self.bannerLabel.leadingAnchor constraintEqualToAnchor:self.bannerQRView.trailingAnchor constant:12],
-        [self.bannerLabel.trailingAnchor constraintEqualToAnchor:self.bannerButton.leadingAnchor constant:-8],
+        [self.bannerLabel.trailingAnchor constraintEqualToAnchor:self.bannerEyeButton.leadingAnchor constant:-8],
+        [self.bannerEyeButton.trailingAnchor constraintEqualToAnchor:self.bannerButton.leadingAnchor constant:-8],
+        [self.bannerEyeButton.centerYAnchor constraintEqualToAnchor:self.bannerView.centerYAnchor],
         [self.bannerButton.trailingAnchor constraintEqualToAnchor:self.bannerView.trailingAnchor constant:-8],
         [self.bannerCopyButton.trailingAnchor constraintEqualToAnchor:self.bannerView.trailingAnchor constant:-8],
         [self.bannerButton.topAnchor constraintEqualToAnchor:self.bannerView.topAnchor constant:8],
@@ -238,6 +254,13 @@ static const unsigned long long kInitialTailBytes = 128 * 1024;
         MCAccentColor(), UIColor.whiteColor, self, @selector(sendTapped));
     [self.commandBar addSubview:send];
 
+    UIButton *dismissKeyboard = MCMakeCompactButton(@"",
+        @"keyboard.chevron.compact.down", MCCardColor(),
+        MCTextPrimaryColor(), self, @selector(dismissKeyboard));
+    dismissKeyboard.accessibilityLabel = @"キーボードを下げる";
+    [dismissKeyboard.widthAnchor constraintEqualToConstant:52].active = YES;
+    [self.commandBar addSubview:dismissKeyboard];
+
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     self.commandBarBottom =
         [self.commandBar.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor];
@@ -262,7 +285,9 @@ static const unsigned long long kInitialTailBytes = 128 * 1024;
         [self.commandField.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:12],
         [self.commandField.heightAnchor constraintEqualToConstant:44],
         [self.commandField.bottomAnchor constraintEqualToAnchor:self.commandBar.bottomAnchor constant:-8],
-        [send.leadingAnchor constraintEqualToAnchor:self.commandField.trailingAnchor constant:8],
+        [dismissKeyboard.leadingAnchor constraintEqualToAnchor:self.commandField.trailingAnchor constant:8],
+        [dismissKeyboard.centerYAnchor constraintEqualToAnchor:self.commandField.centerYAnchor],
+        [send.leadingAnchor constraintEqualToAnchor:dismissKeyboard.trailingAnchor constant:8],
         [send.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12],
         [send.centerYAnchor constraintEqualToAnchor:self.commandField.centerYAnchor]
     ]];
@@ -551,12 +576,17 @@ static const unsigned long long kInitialTailBytes = 128 * 1024;
     BOOL show = NO;
     if (state.playitAddress.length) {
         self.bannerLabel.text = [NSString stringWithFormat:
-            @"公開アドレス:\n%@", state.playitAddress];
+            @"公開アドレス:\n%@",
+            self.bannerAddressVisible ? state.playitAddress
+                                      : @"••••••••••••"];
         [self setBannerButtonTitle:@"コピー" symbol:@"doc.on.doc"];
         self.bannerQRView.hidden = YES;
         self.bannerCopyButton.hidden = YES;
+        self.bannerEyeButton.hidden = NO;
+        [self updateBannerEyeIcon];
         show = YES;
     } else if (state.claimURL.length) {
+        self.bannerEyeButton.hidden = YES;
         self.bannerLabel.text = @"playit連携が未完了です\nQRを別端末で読み取ってください（アプリを離れるとサーバーが止まります）";
         [self setBannerButtonTitle:@"リンクを開く" symbol:@"link"];
         self.bannerQRView.image = [self qrImageForString:state.claimURL];
@@ -618,7 +648,45 @@ static const unsigned long long kInitialTailBytes = 128 * 1024;
     }
 }
 
+- (void)toggleBannerAddress {
+    self.bannerAddressVisible = !self.bannerAddressVisible;
+    [self updateBanner];
+}
+
+- (void)updateBannerEyeIcon {
+    NSString *symbol = self.bannerAddressVisible ? @"eye" : @"eye.slash";
+    if (@available(iOS 15.0, *)) {
+        UIButtonConfiguration *config = self.bannerEyeButton.configuration;
+        config.image = [UIImage systemImageNamed:symbol];
+        self.bannerEyeButton.configuration = config;
+    } else {
+        [self.bannerEyeButton setImage:[UIImage systemImageNamed:symbol]
+                              forState:UIControlStateNormal];
+    }
+}
+
 #pragma mark - Keyboard / toast
+
+- (void)dismissKeyboard {
+    [self.view endEditing:YES];
+}
+
+- (UIView *)keyboardDismissAccessory {
+    UIToolbar *toolbar = [[UIToolbar alloc]
+        initWithFrame:CGRectMake(0, 0, 0, 44)];
+    toolbar.barStyle = UIBarStyleBlack;
+    toolbar.translucent = YES;
+    UIBarButtonItem *flex = [[UIBarButtonItem alloc]
+        initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace
+                             target:nil action:nil];
+    UIBarButtonItem *dismiss = [[UIBarButtonItem alloc]
+        initWithImage:[UIImage systemImageNamed:@"keyboard.chevron.compact.down"]
+                style:UIBarButtonItemStylePlain
+               target:self action:@selector(dismissKeyboard)];
+    dismiss.accessibilityLabel = @"キーボードを下げる";
+    toolbar.items = @[flex, dismiss];
+    return toolbar;
+}
 
 - (void)keyboardWillChange:(NSNotification *)note {
     NSDictionary *info = note.userInfo;

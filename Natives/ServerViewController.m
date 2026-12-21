@@ -128,6 +128,10 @@
 @property(nonatomic) UILabel *playersChartValue;
 @property(nonatomic) UILabel *memoryChartValue;
 @property(nonatomic) UILabel *chartsNote;
+@property(nonatomic) UIButton *lanEyeButton;
+@property(nonatomic) UIButton *playitEyeButton;
+@property(nonatomic) BOOL lanAddressVisible;
+@property(nonatomic) BOOL playitAddressVisible;
 @end
 
 @implementation ServerViewController
@@ -324,12 +328,21 @@
 
     // Connection card
     UILabel *connTitle = MCMakeSectionLabel(@"接続情報");
+    // Addresses are masked by default (eye toggle to reveal), so the
+    // home screen can be shown/recorded without leaking them.
+    self.lanAddressVisible = NO;
+    self.playitAddressVisible = NO;
     self.lanValueLabel = MCMakeLabel(@"", 15, UIFontWeightSemibold, MCTextPrimaryColor());
     UIButton *copyLAN = MCMakeCompactButton(@"コピー", @"doc.on.doc",
         MCCardBorderColor(), MCTextPrimaryColor(), self, @selector(copyLANAddress));
     [copyLAN.widthAnchor constraintEqualToConstant:96].active = YES;
     UILabel *lanTitle = MCMakeLabel(@"LAN", 12, UIFontWeightSemibold, MCTextSecondaryColor());
-    UIStackView *lanRow = [self row:@[[self stack:@[lanTitle, self.lanValueLabel] spacing:2], copyLAN] spacing:10];
+    self.lanEyeButton = MCMakeCompactButton(@"", @"eye.slash",
+        MCCardBorderColor(), MCTextPrimaryColor(), self,
+        @selector(toggleLANAddress));
+    self.lanEyeButton.accessibilityLabel = @"LANアドレスの表示切替";
+    [self.lanEyeButton.widthAnchor constraintEqualToConstant:52].active = YES;
+    UIStackView *lanRow = [self row:@[[self stack:@[lanTitle, self.lanValueLabel] spacing:2], self.lanEyeButton, copyLAN] spacing:10];
 
     self.playitValueLabel = MCMakeLabel(@"", 15, UIFontWeightSemibold, MCTextPrimaryColor());
     self.playitValueLabel.numberOfLines = 0;
@@ -337,7 +350,12 @@
         MCCardBorderColor(), MCTextPrimaryColor(), self, @selector(copyPlayitAddress));
     [copyPlayit.widthAnchor constraintEqualToConstant:96].active = YES;
     UILabel *playitTitle = MCMakeLabel(@"Playit.gg 公開アドレス", 12, UIFontWeightSemibold, MCTextSecondaryColor());
-    UIStackView *playitRow = [self row:@[[self stack:@[playitTitle, self.playitValueLabel] spacing:2], copyPlayit] spacing:10];
+    self.playitEyeButton = MCMakeCompactButton(@"", @"eye.slash",
+        MCCardBorderColor(), MCTextPrimaryColor(), self,
+        @selector(togglePlayitAddress));
+    self.playitEyeButton.accessibilityLabel = @"公開アドレスの表示切替";
+    [self.playitEyeButton.widthAnchor constraintEqualToConstant:52].active = YES;
+    UIStackView *playitRow = [self row:@[[self stack:@[playitTitle, self.playitValueLabel] spacing:2], self.playitEyeButton, copyPlayit] spacing:10];
 
     self.playitButton = MCMakeCompactButton(@"", @"globe",
         MCCardBorderColor(), MCTextPrimaryColor(), self, @selector(togglePlayit));
@@ -435,9 +453,13 @@
     [self.startButton setTitle:state.jvmStarted ? @"コンソール" : @"起動" forState:UIControlStateNormal];
 
     NSString *ip = [self lanAddress];
-    self.lanValueLabel.text = ip ? [NSString stringWithFormat:@"%@:25565", ip] : @"Wi-Fi未接続";
+    self.lanValueLabel.text = !ip ? @"Wi-Fi未接続"
+        : self.lanAddressVisible
+            ? [NSString stringWithFormat:@"%@:25565", ip]
+            : @"••••••••••••";
     if (state.playitAddress.length) {
-        self.playitValueLabel.text = state.playitAddress;
+        self.playitValueLabel.text = self.playitAddressVisible
+            ? state.playitAddress : @"••••••••••••";
     } else if (state.claimURL.length) {
         self.playitValueLabel.text = @"claim待ち（コンソールのリンクを開く）";
     } else {
@@ -562,6 +584,31 @@
     if ([self.versions containsObject:version]) {
         self.selectedVersion = version;
     }
+    [self refreshStatus];
+}
+
+- (void)updateEyeIcon:(UIButton *)button visible:(BOOL)visible {
+    NSString *symbol = visible ? @"eye" : @"eye.slash";
+    if (@available(iOS 15.0, *)) {
+        UIButtonConfiguration *config = button.configuration;
+        config.image = [UIImage systemImageNamed:symbol];
+        button.configuration = config;
+    } else {
+        [button setImage:[UIImage systemImageNamed:symbol]
+                forState:UIControlStateNormal];
+    }
+}
+
+- (void)toggleLANAddress {
+    self.lanAddressVisible = !self.lanAddressVisible;
+    [self updateEyeIcon:self.lanEyeButton visible:self.lanAddressVisible];
+    [self refreshStatus];
+}
+
+- (void)togglePlayitAddress {
+    self.playitAddressVisible = !self.playitAddressVisible;
+    [self updateEyeIcon:self.playitEyeButton
+                visible:self.playitAddressVisible];
     [self refreshStatus];
 }
 
