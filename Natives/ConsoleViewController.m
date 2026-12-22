@@ -33,6 +33,8 @@ static const unsigned long long kInitialTailBytes = 128 * 1024;
 @property(nonatomic) BOOL autoscrollEnabled;
 @property(nonatomic, strong) NSLayoutConstraint *commandBarBottom;
 @property(nonatomic, strong) NSLayoutConstraint *bannerHeight;
+@property(nonatomic, strong) NSLayoutConstraint *bannerLabelLeadingNoQR;
+@property(nonatomic, strong) NSLayoutConstraint *bannerLabelLeadingWithQR;
 @property(nonatomic, strong) UIBarButtonItem *autoscrollItem;
 @end
 
@@ -150,6 +152,10 @@ static const unsigned long long kInitialTailBytes = 128 * 1024;
     self.bannerLabel = MCMakeLabel(@"", 13, UIFontWeightMedium,
                                    MCTextPrimaryColor());
     self.bannerLabel.numberOfLines = 2;
+    self.bannerLabel.textAlignment = NSTextAlignmentLeft;
+    self.bannerLabel.adjustsFontSizeToFitWidth = YES;
+    self.bannerLabel.minimumScaleFactor = 0.7;
+    self.bannerLabel.lineBreakMode = NSLineBreakByTruncatingTail;
     self.bannerButton = MCMakeCompactButton(@"開く", @"link",
         MCAccentColor(), UIColor.whiteColor, self, @selector(bannerTapped));
     self.bannerCopyButton = MCMakeCompactButton(@"コピー", @"doc.on.doc",
@@ -184,7 +190,6 @@ static const unsigned long long kInitialTailBytes = 128 * 1024;
         [self.bannerQRView.centerYAnchor constraintEqualToAnchor:self.bannerView.centerYAnchor],
         [self.bannerQRView.widthAnchor constraintEqualToConstant:84],
         [self.bannerQRView.heightAnchor constraintEqualToConstant:84],
-        [self.bannerLabel.leadingAnchor constraintEqualToAnchor:self.bannerQRView.trailingAnchor constant:12],
         [self.bannerLabel.trailingAnchor constraintEqualToAnchor:self.bannerEyeButton.leadingAnchor constant:-8],
         [self.bannerEyeButton.trailingAnchor constraintEqualToAnchor:self.bannerButton.leadingAnchor constant:-8],
         [self.bannerEyeButton.centerYAnchor constraintEqualToAnchor:self.bannerView.centerYAnchor],
@@ -196,6 +201,11 @@ static const unsigned long long kInitialTailBytes = 128 * 1024;
         [self.bannerButton.widthAnchor constraintEqualToConstant:120],
         [self.bannerCopyButton.widthAnchor constraintEqualToConstant:120]
     ]];
+    self.bannerLabelLeadingNoQR =
+        [self.bannerLabel.leadingAnchor constraintEqualToAnchor:self.bannerView.leadingAnchor constant:12];
+    self.bannerLabelLeadingWithQR =
+        [self.bannerLabel.leadingAnchor constraintEqualToAnchor:self.bannerQRView.trailingAnchor constant:12];
+    self.bannerLabelLeadingNoQR.active = YES;
     // Lower priority so the height-0 (hidden) state can collapse the banner.
     NSLayoutConstraint *labelTop =
         [self.bannerLabel.topAnchor constraintEqualToAnchor:self.bannerView.topAnchor constant:8];
@@ -581,6 +591,8 @@ static const unsigned long long kInitialTailBytes = 128 * 1024;
                                       : @"••••••••••••"];
         [self setBannerButtonTitle:@"コピー" symbol:@"doc.on.doc"];
         self.bannerQRView.hidden = YES;
+        self.bannerLabelLeadingWithQR.active = NO;
+        self.bannerLabelLeadingNoQR.active = YES;
         self.bannerCopyButton.hidden = YES;
         self.bannerEyeButton.hidden = NO;
         [self updateBannerEyeIcon];
@@ -591,6 +603,8 @@ static const unsigned long long kInitialTailBytes = 128 * 1024;
         [self setBannerButtonTitle:@"リンクを開く" symbol:@"link"];
         self.bannerQRView.image = [self qrImageForString:state.claimURL];
         self.bannerQRView.hidden = self.bannerQRView.image == nil;
+        self.bannerLabelLeadingNoQR.active = self.bannerQRView.hidden;
+        self.bannerLabelLeadingWithQR.active = !self.bannerQRView.hidden;
         self.bannerCopyButton.hidden = NO;
         show = YES;
     }

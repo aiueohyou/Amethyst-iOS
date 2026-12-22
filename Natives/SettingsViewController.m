@@ -171,7 +171,7 @@ typedef NS_ENUM(NSInteger, MCSettingsSwitchTag) {
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     switch ((MCSettingsSection)section) {
         case MCSettingsSectionPaper: return 2;
-        case MCSettingsSectionServer: return 3;
+        case MCSettingsSectionServer: return 4;
         case MCSettingsSectionPerformance: return 2;
         case MCSettingsSectionApp: return 3;
         default: return 0;
@@ -193,7 +193,7 @@ typedef NS_ENUM(NSInteger, MCSettingsSwitchTag) {
         case MCSettingsSectionPaper:
             return @"Paperバージョンはサーバーごとに保存されます。26.2は同梱Javaで起動不可の可能性があります。起動しない場合は1.21.11を使ってください。";
         case MCSettingsSectionServer:
-            return @"playitのON/OFFはサーバーごとに保存され、次回起動時に反映されます。";
+            return @"playitのON/OFFと最大人数はサーバーごとに保存され、次回起動時に反映されます。";
         case MCSettingsSectionPerformance:
             return @"割当メモリは次回起動時に反映されます。大きくしすぎるとiOSに強制終了される場合があります。";
         default:
@@ -276,6 +276,12 @@ typedef NS_ENUM(NSInteger, MCSettingsSwitchTag) {
                 title = @"ネットワーク";
                 subtitle = @"LANアドレス / ポート / playit公開アドレス";
                 symbol = @"network";
+                cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+            } else if (indexPath.row == 2) {
+                title = @"最大人数";
+                subtitle = [NSString stringWithFormat:@"%ld人 • 次回起動時に反映",
+                    (long)[self currentMaxPlayers]];
+                symbol = @"person.2";
                 cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
             } else {
                 title = @"playit.ggで公開";
@@ -373,6 +379,8 @@ typedef NS_ENUM(NSInteger, MCSettingsSwitchTag) {
             } else if (indexPath.row == 1) {
                 [self.navigationController pushViewController:
                     [[NetworkViewController alloc] init] animated:YES];
+            } else if (indexPath.row == 2) {
+                [self editMaxPlayers];
             }
             break;
         case MCSettingsSectionPerformance:
@@ -389,6 +397,86 @@ typedef NS_ENUM(NSInteger, MCSettingsSwitchTag) {
         default:
             break;
     }
+}
+
+
+#pragma mark Max players
+
+- (NSString *)serverPropertiesPath {
+    return [MCServerDir() stringByAppendingPathComponent:@"server.properties"];
+}
+
+- (NSInteger)currentMaxPlayers {
+    NSString *content = [NSString stringWithContentsOfFile:
+        [self serverPropertiesPath] encoding:NSUTF8StringEncoding error:nil];
+    for (NSString *line in [content componentsSeparatedByCharactersInSet:
+            NSCharacterSet.newlineCharacterSet]) {
+        NSString *trimmed = [line stringByTrimmingCharactersInSet:
+            NSCharacterSet.whitespaceCharacterSet];
+        if ([trimmed hasPrefix:@"max-players="]) {
+            NSInteger value = [[trimmed substringFromIndex:12] integerValue];
+            if (value >= 1 && value <= 100) return value;
+        }
+    }
+    return 20;
+}
+
+- (BOOL)writeMaxPlayers:(NSInteger)value {
+    NSString *path = [self serverPropertiesPath];
+    NSString *content = [NSString stringWithContentsOfFile:path
+        encoding:NSUTF8StringEncoding error:nil] ?: @"";
+    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    BOOL replaced = NO;
+    for (NSString *line in [content componentsSeparatedByCharactersInSet:
+            NSCharacterSet.newlineCharacterSet]) {
+        NSString *trimmed = [line stringByTrimmingCharactersInSet:
+            NSCharacterSet.whitespaceCharacterSet];
+        if ([trimmed hasPrefix:@"max-players="]) {
+            if (!replaced) {
+                [lines addObject:[NSString stringWithFormat:
+                    @"max-players=%ld", (long)value]];
+                replaced = YES;
+            }
+        } else {
+            [lines addObject:line];
+        }
+    }
+    while (lines.count && ![lines.lastObject length]) [lines removeLastObject];
+    if (!replaced) {
+        [lines addObject:[NSString stringWithFormat:
+            @"max-players=%ld", (long)value]];
+    }
+    NSString *out = [[lines componentsJoinedByString:@"\n"]
+        stringByAppendingString:@"\n"];
+    return [out writeToFile:path atomically:YES
+        encoding:NSUTF8StringEncoding error:nil];
+}
+
+- (void)editMaxPlayers {
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:@"最大人数"
+        message:@"入れる人数の上限（1〜100人）。次回サーバー起動時に反映されます。"
+        preferredStyle:UIAlertControllerStyleAlert];
+    NSInteger current = [self currentMaxPlayers];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
+        field.keyboardType = UIKeyboardTypeNumberPad;
+        field.text = [NSString stringWithFormat:@"%ld", (long)current];
+        field.clearButtonMode = UITextFieldViewModeWhileEditing;
+    }];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"保存"
+        style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            SettingsViewController *strongSelf = weakSelf;
+            if (!strongSelf) return;
+            NSInteger value = alert.textFields.firstObject.text.integerValue;
+            if (value < 1) value = 1;
+            if (value > 100) value = 100;
+            [strongSelf writeMaxPlayers:value];
+            [strongSelf.tableView reloadData];
+        }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"キャンセル"
+        style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)selectVersionFromSourceView:(UIView *)sourceView {
