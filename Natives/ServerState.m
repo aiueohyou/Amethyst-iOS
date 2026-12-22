@@ -75,7 +75,14 @@ NSNotificationName const MCServerStateChangedNotification =
     BOOL changed = NO;
     BOOL hide = NO;
     @synchronized (self) {
-        if (!_serverReady && [line containsString:@"Done ("]) {
+        // Paper prints 'Done (10.844s)! For help, type "help"'.
+        // TPS/list replies and joins can only happen after startup,
+        // so they also prove readiness if the Done line was missed.
+        if (!_serverReady &&
+            ([line containsString:@"Done ("] ||
+             [line containsString:@"TPS from last"] ||
+             [line containsString:@"players online"] ||
+             [line containsString:@" joined the game"])) {
             _serverReady = YES;
             changed = YES;
         }
@@ -204,8 +211,49 @@ NSNotificationName const MCServerStateChangedNotification =
     @synchronized (self) { return [_mutableHistory copy]; }
 }
 
+// The console tab only ingests log lines while it is visible, so a
+// server that finishes starting while the user is on another tab
+// never flipped serverReady and the UI stayed on 起動中. Scan the
+// log tail here (metrics timer, every 2s) regardless of the tab.
+- (void)scanLogForReady {
+    if (!_jvmStarted || (_serverReady && _playitAddress)) return;
+    const char *home = getenv("AME_HOME");
+    NSString *base = home ? @(home) : NSHomeDirectory();
+    NSString *path = [base stringByAppendingPathComponent:@"latestlog.txt"];
+    NSDictionary *attrs =
+        [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
+    if (!attrs) return;
+    unsigned long long size = [attrs[NSFileSize] unsignedLongLongValue];
+    unsigned long long tail = 512 * 1024;
+    unsigned long long offset = size > tail ? size - tail : 0;
+    NSFileHandle *handle = [NSFileHandle fileHandleForReadingAtPath:path];
+    if (!handle) return;
+    @try {
+        [handle seekToFileOffset:offset];
+        NSData *data = [handle readDataToEndOfFile];
+        NSString *text = [[NSString alloc] initWithData:data
+                                               encoding:NSUTF8StringEncoding]
+            ?: [[NSString alloc] initWithData:data
+                                     encoding:NSISOLatin1StringEncoding];
+        for (NSString *line in [text componentsSeparatedByCharactersInSet:
+                 NSCharacterSet.newlineCharacterSet]) {
+            if ([line containsString:@"Done ("] ||
+                [line containsString:@"ply.gg"] ||
+                [line containsString:@"playit.gg/claim/"] ||
+                [line containsString:@" joined the game"]) {
+                [self ingestLogLine:line];
+            }
+        }
+    } @catch (NSException *e) {
+        // Log rotated mid-read; next scan recovers.
+    } @finally {
+        [handle closeFile];
+    }
+}
+
 - (void)sampleMetrics {
     if (!_jvmStarted) return;
+    [self scanLogForReady];
     // CPU: sum of thread cpu_usage (100% = 1 core), memory: resident.
     double cpu = 0;
     thread_act_array_t threads;
