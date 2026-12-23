@@ -1,6 +1,6 @@
 // File browser for the server directory: navigate (incl. plugins/), edit
 // text configs, create/rename/duplicate/delete, import/export/share.
-// Critical files are protected while the server runs. (v1.7, build retry)
+// Critical files are protected while the server runs. (v1.7, build retry 3)
 // GPL-3.0; see LICENSE in the repository root.
 #import "FileBrowserViewController.h"
 #import "ServerTheme.h"
