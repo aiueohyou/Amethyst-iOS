@@ -4,6 +4,7 @@
 #import "ServerTheme.h"
 #import "ServerState.h"
 #import "ServerManager.h"
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 static NSString *const kCellID = @"MCFileCell";
 static const long long kMaxEditableBytes = 8LL * 1024 * 1024;
@@ -30,6 +31,7 @@ static const long long kMaxEditableBytes = 8LL * 1024 * 1024;
 
 @interface MCTextEditorViewController ()
 @property(nonatomic, copy) NSString *path;
+@property(nonatomic) BOOL saveConfirmed;
 @property(nonatomic) UITextView *textView;
 @property(nonatomic) UILabel *statusLabel;
 @property(nonatomic, copy) NSString *savedText;
@@ -87,7 +89,28 @@ static const long long kMaxEditableBytes = 8LL * 1024 * 1024;
         style:UIBarButtonItemStyleDone target:self action:@selector(saveTapped)];
     save.tintColor = MCAccentColor();
     save.enabled = NO;
-    self.navigationItem.rightBarButtonItem = save;
+    UIBarButtonItem *share = [[UIBarButtonItem alloc]
+        initWithBarButtonSystemItem:UIBarButtonSystemItemAction
+        target:self action:@selector(shareTapped:)];
+    share.tintColor = MCAccentColor();
+    UIBarButtonItem *find = [[UIBarButtonItem alloc]
+        initWithImage:[UIImage systemImageNamed:@"magnifyingglass"]
+        style:UIBarButtonItemStylePlain target:self action:@selector(findTapped)];
+    find.tintColor = MCAccentColor();
+    self.navigationItem.rightBarButtonItems = @[save, share, find];
+
+    UIToolbar *kbBar = [[UIToolbar alloc] initWithFrame:CGRectMake(0, 0, 0, 44)];
+    kbBar.barStyle = UIBarStyleBlack;
+    kbBar.tintColor = MCAccentColor();
+    kbBar.items = @[
+        [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace
+            target:nil action:nil],
+        [[UIBarButtonItem alloc] initWithImage:
+            [UIImage systemImageNamed:@"keyboard.chevron.compact.down"]
+            style:UIBarButtonItemStylePlain target:self.textView
+            action:@selector(resignFirstResponder)]];
+    [kbBar sizeToFit];
+    self.textView.inputAccessoryView = kbBar;
 
     NSError *error = nil;
     NSString *text = [NSString stringWithContentsOfFile:self.path
@@ -109,6 +132,10 @@ static const long long kMaxEditableBytes = 8LL * 1024 * 1024;
     }
     self.savedText = self.textView.text ?: @"";
     self.dirty = NO;
+    if (ServerState.shared.jvmStarted) {
+        self.statusLabel.text = @"サーバー稼働中：保存しても反映は再起動後／上書きされる場合があります";
+        self.statusLabel.textColor = [UIColor systemOrangeColor];
+    }
 
     [[NSNotificationCenter defaultCenter] addObserver:self
         selector:@selector(saveIfDirty)
@@ -132,7 +159,75 @@ static const long long kMaxEditableBytes = 8LL * 1024 * 1024;
     if (self.dirty) self.statusLabel.text = @"未保存の変更があります（戻ると自動保存）";
 }
 
+- (void)shareTapped:(UIBarButtonItem *)sender {
+    if (self.dirty && ![self saveIfDirty]) return;
+    UIActivityViewController *share = [[UIActivityViewController alloc]
+        initWithActivityItems:@[[NSURL fileURLWithPath:self.path]]
+        applicationActivities:nil];
+    share.popoverPresentationController.barButtonItem = sender;
+    [self presentViewController:share animated:YES completion:nil];
+}
+
+- (void)findTapped {
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:@"検索" message:nil
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
+        field.placeholder = @"検索する文字列";
+        field.autocorrectionType = UITextAutocorrectionTypeNo;
+        field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        field.keyboardAppearance = UIKeyboardAppearanceDark;
+    }];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"キャンセル"
+        style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"検索"
+        style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            [weakSelf findNext:alert.textFields.firstObject.text];
+        }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)findNext:(NSString *)query {
+    if (!query.length) return;
+    NSString *text = self.textView.text ?: @"";
+    NSUInteger start = NSMaxRange(self.textView.selectedRange);
+    if (start > text.length) start = 0;
+    NSRange found = [text rangeOfString:query options:NSCaseInsensitiveSearch
+        range:NSMakeRange(start, text.length - start)];
+    if (found.location == NSNotFound && start > 0) {
+        found = [text rangeOfString:query options:NSCaseInsensitiveSearch
+            range:NSMakeRange(0, start)];
+    }
+    if (found.location == NSNotFound) {
+        self.statusLabel.text = [NSString stringWithFormat:@"「%@」は見つかりませんでした", query];
+        self.statusLabel.textColor = MCDangerColor();
+        return;
+    }
+    self.textView.selectedRange = found;
+    [self.textView scrollRangeToVisible:found];
+    [self.textView becomeFirstResponder];
+    self.statusLabel.text = [NSString stringWithFormat:@"「%@」が見つかりました（もう一度検索で次へ）", query];
+    self.statusLabel.textColor = MCAccentColor();
+}
+
 - (void)saveTapped {
+    if (ServerState.shared.jvmStarted && !self.saveConfirmed) {
+        UIAlertController *alert = [UIAlertController
+            alertControllerWithTitle:@"サーバー稼働中です"
+            message:@"この設定は再起動後に反映されます。サーバーが上書きする場合もあります。保存しますか？"
+            preferredStyle:UIAlertControllerStyleAlert];
+        __weak typeof(self) weakSelf = self;
+        [alert addAction:[UIAlertAction actionWithTitle:@"キャンセル"
+            style:UIAlertActionStyleCancel handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"保存"
+            style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+                weakSelf.saveConfirmed = YES;
+                [weakSelf saveTapped];
+            }]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
     if ([self saveIfDirty]) {
         self.statusLabel.text = @"保存しました";
         self.statusLabel.textColor = MCAccentColor();
@@ -169,9 +264,10 @@ static const long long kMaxEditableBytes = 8LL * 1024 * 1024;
 
 #pragma mark - File browser
 
-@interface FileBrowserViewController ()
+@interface FileBrowserViewController () <UIDocumentPickerDelegate, UISearchResultsUpdating>
 @property(nonatomic, copy) NSString *path;
 @property(nonatomic, copy) NSArray<MCFileEntry *> *entries;
+@property(nonatomic, copy) NSString *searchQuery;
 @property(nonatomic) NSDateFormatter *dateFormatter;
 @end
 
@@ -211,6 +307,16 @@ static const long long kMaxEditableBytes = 8LL * 1024 * 1024;
     [refresh addTarget:self action:@selector(refreshPulled)
         forControlEvents:UIControlEventValueChanged];
     self.refreshControl = refresh;
+
+    UISearchController *search = [[UISearchController alloc]
+        initWithSearchResultsController:nil];
+    search.searchResultsUpdater = self;
+    search.obscuresBackgroundDuringPresentation = NO;
+    search.searchBar.placeholder = @"このフォルダ内を検索";
+    search.searchBar.keyboardAppearance = UIKeyboardAppearanceDark;
+    self.navigationItem.searchController = search;
+    self.navigationItem.hidesSearchBarWhenScrolling = NO;
+    self.definesPresentationContext = YES;
 
     UILongPressGestureRecognizer *longPress = [[UILongPressGestureRecognizer alloc]
         initWithTarget:self action:@selector(longPressed:)];
@@ -266,6 +372,63 @@ static const long long kMaxEditableBytes = 8LL * 1024 * 1024;
     [self.refreshControl endRefreshing];
 }
 
+- (NSArray<MCFileEntry *> *)displayedEntries {
+    if (!self.searchQuery.length) return self.entries ?: @[];
+    NSMutableArray<MCFileEntry *> *out = [NSMutableArray array];
+    for (MCFileEntry *entry in self.entries) {
+        if ([entry.name rangeOfString:self.searchQuery
+                options:NSCaseInsensitiveSearch].location != NSNotFound) {
+            [out addObject:entry];
+        }
+    }
+    return out;
+}
+
+- (void)updateSearchResultsForSearchController:(UISearchController *)searchController {
+    self.searchQuery = searchController.searchBar.text;
+    [self.tableView reloadData];
+}
+
+- (NSString *)relativePath {
+    NSString *dir = MCServerDir().stringByStandardizingPath;
+    NSString *path = self.path.stringByStandardizingPath;
+    if ([path isEqualToString:dir]) return @"サーバールート";
+    if ([path hasPrefix:[dir stringByAppendingString:@"/"]]) {
+        return [path substringFromIndex:dir.length + 1];
+    }
+    return self.path.lastPathComponent;
+}
+
+// Files whose loss/corruption breaks the server or world. While the
+// JVM runs they cannot be renamed/deleted from here at all; when
+// stopped, deletion still carries an extra warning.
+- (BOOL)isCriticalEntry:(MCFileEntry *)entry {
+    NSString *rel = [self relativePath];
+    BOOL atRoot = [rel isEqualToString:@"サーバールート"];
+    NSString *name = entry.name;
+    NSString *lower = name.lowercaseString;
+    if (atRoot) {
+        static NSSet *critical = nil;
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{
+            critical = [NSSet setWithArray:@[
+                @"server.properties", @"eula.txt", @"bukkit.yml", @"spigot.yml",
+                @"paper.yml", @"ops.json", @"whitelist.json",
+                @"banned-players.json", @"banned-ips.json", @"usercache.json",
+                @"plugins", @"config", @"world", @"world_nether",
+                @"world_the_end", @"logs"]];
+        });
+        if ([critical containsObject:lower]) return YES;
+        if ([lower hasPrefix:@"world"] && entry.isDirectory) return YES;
+        if ([lower hasSuffix:@".jar"]) return YES; // Paper jar etc.
+    }
+    if ([rel isEqualToString:@"plugins"] && [lower hasSuffix:@".jar"]) return YES;
+    if ([lower isEqualToString:@"session.lock"] ||
+        [lower isEqualToString:@"level.dat"] ||
+        [lower isEqualToString:@"level.dat_old"]) return YES;
+    return NO;
+}
+
 - (void)reload {
     NSFileManager *fm = NSFileManager.defaultManager;
     NSError *error = nil;
@@ -291,6 +454,24 @@ static const long long kMaxEditableBytes = 8LL * 1024 * 1024;
     }];
     self.entries = entries;
 
+    UILabel *header = MCMakeLabel(
+        ServerState.shared.jvmStarted
+            ? [NSString stringWithFormat:@"%@　•　サーバー稼働中（重要ファイルは削除・名前変更不可）",
+                  [self relativePath]]
+            : [self relativePath],
+        12, UIFontWeightRegular,
+        ServerState.shared.jvmStarted ? [UIColor systemOrangeColor]
+                                      : MCTextSecondaryColor());
+    header.numberOfLines = 0;
+    CGFloat width = self.tableView.bounds.size.width;
+    if (width < 100) width = UIScreen.mainScreen.bounds.size.width;
+    CGSize fit = [header sizeThatFits:CGSizeMake(width - 32, CGFLOAT_MAX)];
+    header.frame = CGRectMake(16, 6, width - 32, fit.height + 12);
+    UIView *headerWrap = [[UIView alloc] initWithFrame:
+        CGRectMake(0, 0, width, fit.height + 18)];
+    [headerWrap addSubview:header];
+    self.tableView.tableHeaderView = headerWrap;
+
     if (entries.count == 0) {
         UILabel *empty = MCMakeLabel(
             error ? @"フォルダを開けませんでした" : @"ファイルがありません",
@@ -307,7 +488,7 @@ static const long long kMaxEditableBytes = 8LL * 1024 * 1024;
 #pragma mark Table
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return (NSInteger)self.entries.count;
+    return (NSInteger)self.displayedEntries.count;
 }
 
 - (NSString *)symbolNameForEntry:(MCFileEntry *)entry {
@@ -336,7 +517,7 @@ static const long long kMaxEditableBytes = 8LL * 1024 * 1024;
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle
             reuseIdentifier:kCellID];
     }
-    MCFileEntry *entry = self.entries[(NSUInteger)indexPath.row];
+    MCFileEntry *entry = self.displayedEntries[(NSUInteger)indexPath.row];
     cell.backgroundColor = MCCardColor();
     cell.textLabel.text = entry.name;
     cell.textLabel.textColor = MCTextPrimaryColor();
@@ -383,7 +564,7 @@ static const long long kMaxEditableBytes = 8LL * 1024 * 1024;
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    MCFileEntry *entry = self.entries[(NSUInteger)indexPath.row];
+    MCFileEntry *entry = self.displayedEntries[(NSUInteger)indexPath.row];
     if (entry.isDirectory) {
         FileBrowserViewController *vc = [[FileBrowserViewController alloc]
             initWithPath:entry.path title:entry.name];
@@ -405,7 +586,7 @@ static const long long kMaxEditableBytes = 8LL * 1024 * 1024;
     CGPoint point = [sender convertPoint:CGPointZero toView:self.tableView];
     NSIndexPath *indexPath = [self.tableView indexPathForRowAtPoint:point];
     if (!indexPath) return;
-    [self showActionsForEntry:self.entries[(NSUInteger)indexPath.row]
+    [self showActionsForEntry:self.displayedEntries[(NSUInteger)indexPath.row]
         sourceView:sender includeRename:YES];
 }
 
@@ -415,13 +596,17 @@ static const long long kMaxEditableBytes = 8LL * 1024 * 1024;
         [gesture locationInView:self.tableView]];
     if (!indexPath) return;
     UITableViewCell *cell = [self.tableView cellForRowAtIndexPath:indexPath];
-    [self showActionsForEntry:self.entries[(NSUInteger)indexPath.row]
+    [self showActionsForEntry:self.displayedEntries[(NSUInteger)indexPath.row]
         sourceView:cell ?: self.tableView includeRename:YES];
 }
 
 - (void)showActionsForEntry:(MCFileEntry *)entry sourceView:(UIView *)sourceView
     includeRename:(BOOL)includeRename {
     NSString *message = [self subtitleForEntry:entry];
+    if ([self isCriticalEntry:entry]) {
+        message = [message stringByAppendingString:
+            @"\n⚠ サーバーの重要ファイルです"];
+    }
     if (!entry.isDirectory && [self isTextLikeName:entry.name] &&
         entry.size > kMaxEditableBytes) {
         message = [message stringByAppendingString:
@@ -434,6 +619,14 @@ static const long long kMaxEditableBytes = 8LL * 1024 * 1024;
     [sheet addAction:[UIAlertAction actionWithTitle:@"共有"
         style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
             [weakSelf shareEntry:entry sourceView:sourceView];
+        }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"複製"
+        style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            [weakSelf duplicateEntry:entry];
+        }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"パスをコピー"
+        style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            UIPasteboard.generalPasteboard.string = entry.path;
         }]];
     if (includeRename) {
         [sheet addAction:[UIAlertAction actionWithTitle:@"名前変更"
@@ -468,8 +661,49 @@ static const long long kMaxEditableBytes = 8LL * 1024 * 1024;
         isEqualToString:MCServerDir().stringByStandardizingPath];
 }
 
+- (void)duplicateEntry:(MCFileEntry *)entry {
+    NSString *ext = entry.name.pathExtension;
+    NSString *base = ext.length
+        ? [entry.name stringByDeletingPathExtension] : entry.name;
+    NSString *dest = nil;
+    for (NSInteger i = 1; i < 100; i++) {
+        NSString *candidate = ext.length
+            ? [NSString stringWithFormat:@"%@ のコピー%@.%@", base,
+                  i > 1 ? [NSString stringWithFormat:@" %ld", (long)i] : @"", ext]
+            : [NSString stringWithFormat:@"%@ のコピー%@", base,
+                  i > 1 ? [NSString stringWithFormat:@" %ld", (long)i] : @""];
+        dest = [self.path stringByAppendingPathComponent:candidate];
+        if (![NSFileManager.defaultManager fileExistsAtPath:dest]) break;
+        dest = nil;
+    }
+    if (!dest) { [self showError:@"複製先の名前が決められませんでした"]; return; }
+    NSError *error = nil;
+    if (![NSFileManager.defaultManager copyItemAtPath:entry.path
+            toPath:dest error:&error]) {
+        [self showError:[NSString stringWithFormat:@"複製に失敗しました: %@",
+            error.localizedDescription ?: @"不明なエラー"]];
+        return;
+    }
+    [self reload];
+}
+
+- (BOOL)blockedWhileRunning:(MCFileEntry *)entry action:(NSString *)action {
+    if (!ServerState.shared.jvmStarted || ![self isCriticalEntry:entry]) return NO;
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:@"サーバー稼働中です"
+        message:[NSString stringWithFormat:
+            @"「%@」は重要ファイルのため、稼働中は%@できません。サーバーを止めてから行ってください。",
+            entry.name, action]
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK"
+        style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+    return YES;
+}
+
 - (void)renameEntry:(MCFileEntry *)entry {
     if ([self isProtectedPath:entry.path]) return;
+    if ([self blockedWhileRunning:entry action:@"名前変更"]) return;
     UIAlertController *alert = [UIAlertController
         alertControllerWithTitle:@"名前変更" message:entry.name
         preferredStyle:UIAlertControllerStyleAlert];
@@ -516,6 +750,7 @@ static const long long kMaxEditableBytes = 8LL * 1024 * 1024;
 }
 
 - (void)confirmDeleteEntry:(MCFileEntry *)entry {
+    if ([self blockedWhileRunning:entry action:@"削除"]) return;
     if ([self isProtectedPath:entry.path]) {
         [self showError:@"サーバーフォルダ自体は削除できません"];
         return;
@@ -527,6 +762,9 @@ static const long long kMaxEditableBytes = 8LL * 1024 * 1024;
     } else {
         [message appendFormat:@"「%@」（%@）を削除します。元に戻せません。",
             entry.name, MCFormatBytes(entry.size)];
+    }
+    if ([self isCriticalEntry:entry]) {
+        [message appendString:@"\n⚠ これはサーバーの重要ファイルです。消すと起動できなくなったり、ワールド／設定が失われたりします。"];
     }
     if (ServerState.shared.jvmStarted) {
         [message appendString:@"\nサーバー稼働中です。削除すると動作に影響する場合があります。"];
@@ -555,7 +793,7 @@ static const long long kMaxEditableBytes = 8LL * 1024 * 1024;
 
 - (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView
     trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath {
-    MCFileEntry *entry = self.entries[(NSUInteger)indexPath.row];
+    MCFileEntry *entry = self.displayedEntries[(NSUInteger)indexPath.row];
     __weak typeof(self) weakSelf = self;
     UIContextualAction *delete = [UIContextualAction
         contextualActionWithStyle:UIContextualActionStyleDestructive title:@"削除"
@@ -582,6 +820,10 @@ static const long long kMaxEditableBytes = 8LL * 1024 * 1024;
     [sheet addAction:[UIAlertAction actionWithTitle:@"新規フォルダ"
         style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
             [weakSelf promptCreateIsDirectory:YES];
+        }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"ファイルを取り込む（ここへ）"
+        style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            [weakSelf importFiles];
         }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"新規ファイル"
         style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
@@ -646,6 +888,101 @@ static const long long kMaxEditableBytes = 8LL * 1024 * 1024;
             initWithPath:dest];
         [self.navigationController pushViewController:vc animated:YES];
     }
+}
+
+#pragma mark Import
+
+- (void)importFiles {
+    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
+        initForOpeningContentTypes:@[UTTypeData] asCopy:YES];
+    picker.delegate = self;
+    picker.allowsMultipleSelection = YES;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)documentPicker:(UIDocumentPickerViewController *)controller
+    didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    NSMutableArray<NSURL *> *conflicts = [NSMutableArray array];
+    for (NSURL *url in urls) {
+        NSString *dest = [self.path stringByAppendingPathComponent:url.lastPathComponent];
+        if ([NSFileManager.defaultManager fileExistsAtPath:dest]) {
+            [conflicts addObject:url];
+        }
+    }
+    if (!conflicts.count) {
+        [self performImportURLs:urls overwrite:NO];
+        return;
+    }
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:@"同名ファイルがあります"
+        message:[NSString stringWithFormat:@"%lu件が既にあります。どうしますか？",
+            (unsigned long)conflicts.count]
+        preferredStyle:UIAlertControllerStyleAlert];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"キャンセル"
+        style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"別名で保存"
+        style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            [weakSelf performImportURLs:urls overwrite:NO];
+        }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"上書き"
+        style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+            if (ServerState.shared.jvmStarted) {
+                [weakSelf showError:@"サーバー稼働中は上書きできません。別名で保存するか、サーバーを止めてください。"];
+                return;
+            }
+            [weakSelf performImportURLs:urls overwrite:YES];
+        }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)performImportURLs:(NSArray<NSURL *> *)urls overwrite:(BOOL)overwrite {
+    NSInteger ok = 0, ng = 0;
+    for (NSURL *url in urls) {
+        NSString *name = url.lastPathComponent;
+        NSString *dest = [self.path stringByAppendingPathComponent:name];
+        if ([NSFileManager.defaultManager fileExistsAtPath:dest]) {
+            if (overwrite) {
+                [NSFileManager.defaultManager removeItemAtPath:dest error:nil];
+            } else {
+                NSString *ext = name.pathExtension;
+                NSString *base = ext.length
+                    ? [name stringByDeletingPathExtension] : name;
+                dest = nil;
+                for (NSInteger i = 1; i < 100; i++) {
+                    NSString *candidate = ext.length
+                        ? [NSString stringWithFormat:@"%@ (%ld).%@", base, (long)i, ext]
+                        : [NSString stringWithFormat:@"%@ (%ld)", base, (long)i];
+                    NSString *path = [self.path stringByAppendingPathComponent:candidate];
+                    if (![NSFileManager.defaultManager fileExistsAtPath:path]) {
+                        dest = path;
+                        break;
+                    }
+                }
+                if (!dest) { ng++; continue; }
+            }
+        }
+        NSError *error = nil;
+        if ([NSFileManager.defaultManager copyItemAtPath:url.path
+                toPath:dest error:&error]) ok++;
+        else ng++;
+    }
+    [self reload];
+    NSString *note = ServerState.shared.jvmStarted
+        ? @"（反映はサーバー再起動後）" : @"";
+    [self showInfo:[NSString stringWithFormat:@"取り込み完了: %ld件成功%@%@",
+        (long)ok,
+        ng ? [NSString stringWithFormat:@" / %ld件失敗", (long)ng] : @"",
+        note]];
+}
+
+- (void)showInfo:(NSString *)message {
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:@"お知らせ" message:message
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK"
+        style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)showError:(NSString *)message {
