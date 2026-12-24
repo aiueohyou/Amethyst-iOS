@@ -10,9 +10,9 @@ permissions:
 
 jobs:
   build:
-      runs-on: macos-26-intel
-     timeout-minutes: 60
-     steps:
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
@@ -30,7 +30,7 @@ jobs:
         run: |
           export PATH=/opt/homebrew/bin:$PATH
           export BOOTJDK=$JAVA_HOME/bin
-          gmake -j$(sysctl -n hw.ncpu) package PLATFORM=2 RELEASE=1
+          make -j$(sysctl -n hw.ncpu) package PLATFORM=2 RELEASE=1
           ls -lh artifacts/
 
       - name: Upload IPA artifact
