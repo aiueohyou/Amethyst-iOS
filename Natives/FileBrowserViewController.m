@@ -25,6 +25,63 @@ static const long long kMaxEditableBytes = 8LL * 1024 * 1024;
 @implementation MCFileEntry
 @end
 
+
+#pragma mark - true/false toggle list
+
+@interface MCBoolToggleViewController : UITableViewController
+@property(nonatomic, copy) NSArray<NSDictionary *> *entries; // key/value/line
+@property(nonatomic, copy) void (^onToggle)(NSUInteger line, BOOL value);
+@end
+
+@implementation MCBoolToggleViewController
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"true / false";
+    self.view.backgroundColor = MCBackgroundColor();
+    self.tableView.backgroundColor = MCBackgroundColor();
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc]
+        initWithTitle:@"閉じる" style:UIBarButtonItemStyleDone
+        target:self action:@selector(close)];
+}
+- (void)close { [self dismissViewControllerAnimated:YES completion:nil]; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return MAX((NSInteger)self.entries.count, 1);
+}
+- (UITableViewCell *)tableView:(UITableView *)tableView
+    cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"bool"];
+    if (!cell) {
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle
+            reuseIdentifier:@"bool"];
+        cell.backgroundColor = [UIColor colorWithWhite:0.12 alpha:1];
+        cell.textLabel.textColor = UIColor.whiteColor;
+        cell.detailTextLabel.textColor = [UIColor colorWithWhite:0.7 alpha:1];
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    }
+    if (!self.entries.count) {
+        cell.textLabel.text = @"true/false の設定がありません";
+        cell.detailTextLabel.text = @"key: true のような行が対象です";
+        cell.accessoryView = nil;
+        return cell;
+    }
+    NSDictionary *e = self.entries[indexPath.row];
+    cell.textLabel.text = e[@"key"];
+    cell.detailTextLabel.text = [NSString stringWithFormat:@"%lu行目",
+        (unsigned long)[e[@"line"] unsignedIntegerValue] + 1];
+    UISwitch *sw = [[UISwitch alloc] init];
+    sw.on = [e[@"value"] boolValue];
+    sw.onTintColor = MCAccentColor();
+    sw.tag = indexPath.row;
+    [sw addTarget:self action:@selector(switched:) forControlEvents:UIControlEventValueChanged];
+    cell.accessoryView = sw;
+    return cell;
+}
+- (void)switched:(UISwitch *)sw {
+    NSDictionary *e = self.entries[sw.tag];
+    if (self.onToggle) self.onToggle([e[@"line"] unsignedIntegerValue], sw.on);
+}
+@end
+
 #pragma mark - Text editor
 
 @interface MCTextEditorViewController : UIViewController <UITextViewDelegate>
@@ -99,7 +156,12 @@ static const long long kMaxEditableBytes = 8LL * 1024 * 1024;
         initWithImage:[UIImage systemImageNamed:@"magnifyingglass"]
         style:UIBarButtonItemStylePlain target:self action:@selector(findTapped)];
     find.tintColor = MCAccentColor();
-    self.navigationItem.rightBarButtonItems = @[save, share, find];
+    UIBarButtonItem *boolToggle = [[UIBarButtonItem alloc]
+        initWithImage:[UIImage systemImageNamed:@"switch.2"]
+        style:UIBarButtonItemStylePlain target:self action:@selector(boolToggleTapped)];
+    boolToggle.tintColor = MCAccentColor();
+    boolToggle.accessibilityLabel = @"true/false切り替え";
+    self.navigationItem.rightBarButtonItems = @[save, boolToggle, share, find];
 
     UIToolbar *kbBar = [[UIToolbar alloc] initWithFrame:CGRectMake(0, 0, 0, 44)];
     kbBar.barStyle = UIBarStyleBlack;
@@ -260,6 +322,64 @@ static const long long kMaxEditableBytes = 8LL * 1024 * 1024;
     if (self.isMovingFromParentViewController || self.isBeingDismissed) {
         [self saveIfDirty];
     }
+}
+
+
+- (void)boolToggleTapped {
+    NSArray<NSString *> *lines = [self.textView.text componentsSeparatedByString:@"\n"];
+    NSMutableArray<NSDictionary *> *entries = [NSMutableArray array];
+    NSRegularExpression *re = [NSRegularExpression
+        regularExpressionWithPattern:@"^\\s*-?\\s*([^#:=\\s][^#:=]*?)\\s*[:=]\\s*(true|false)\\s*(#.*)?$"
+        options:NSRegularExpressionCaseInsensitive error:nil];
+    [lines enumerateObjectsUsingBlock:^(NSString *line, NSUInteger idx, BOOL *stop) {
+        NSTextCheckingResult *m = [re firstMatchInString:line options:0
+            range:NSMakeRange(0, line.length)];
+        if (!m) return;
+        NSString *key = [[line substringWithRange:[m rangeAtIndex:1]]
+            stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+        BOOL value = [[line substringWithRange:[m rangeAtIndex:2]]
+            caseInsensitiveCompare:@"true"] == NSOrderedSame;
+        [entries addObject:@{@"key": key, @"value": @(value), @"line": @(idx)}];
+    }];
+    MCBoolToggleViewController *vc = [[MCBoolToggleViewController alloc]
+        initWithStyle:UITableViewStylePlain];
+    vc.entries = entries;
+    __weak typeof(self) weakSelf = self;
+    vc.onToggle = ^(NSUInteger lineIdx, BOOL value) {
+        [weakSelf setBoolValue:value atLine:lineIdx];
+    };
+    UINavigationController *nav = [[UINavigationController alloc]
+        initWithRootViewController:vc];
+    nav.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    [self presentViewController:nav animated:YES completion:nil];
+}
+
+- (void)setBoolValue:(BOOL)value atLine:(NSUInteger)lineIdx {
+    NSMutableArray<NSString *> *lines =
+        [[self.textView.text componentsSeparatedByString:@"\n"] mutableCopy];
+    if (lineIdx >= lines.count) return;
+    NSRegularExpression *re = [NSRegularExpression
+        regularExpressionWithPattern:@"(true|false)"
+        options:NSRegularExpressionCaseInsensitive error:nil];
+    NSString *line = lines[lineIdx];
+    NSTextCheckingResult *m = [re firstMatchInString:line options:0
+        range:NSMakeRange(0, line.length)];
+    if (!m) return;
+    NSString *old = [line substringWithRange:m.range];
+    NSString *replacement = value ? @"true" : @"false";
+    if ([old isEqualToString:old.uppercaseString]) replacement = replacement.uppercaseString;
+    else if ([old isEqualToString:old.capitalizedString])
+        replacement = replacement.capitalizedString;
+    lines[lineIdx] = [line stringByReplacingCharactersInRange:m.range
+        withString:replacement];
+    NSRange selected = self.textView.selectedRange;
+    self.textView.text = [lines componentsJoinedByString:@"\n"];
+    if (NSMaxRange(selected) <= self.textView.text.length)
+        self.textView.selectedRange = selected;
+    [self textViewDidChange:self.textView];
+    self.statusLabel.text = [NSString stringWithFormat:@"%lu行目を %@ にしました（自動保存対象）",
+        (unsigned long)lineIdx + 1, replacement];
+    self.statusLabel.textColor = MCAccentColor();
 }
 
 @end
