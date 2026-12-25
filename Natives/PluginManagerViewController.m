@@ -31,9 +31,9 @@
         target:self action:@selector(close)];
 
     self.quick = @[
-        @{@"slug": @"geyser", @"title": @"Geyser",
+        @{@"slug": @"geyser", @"geysermc": @"geyser", @"title": @"Geyser",
           @"note": @"統合版から参加できるようにする（Floodgate併用推奨）"},
-        @{@"slug": @"floodgate", @"title": @"Floodgate",
+        @{@"slug": @"floodgate", @"geysermc": @"floodgate", @"title": @"Floodgate",
           @"note": @"統合版プレイヤーの認証（Geyser用）"},
         @{@"slug": @"luckperms", @"title": @"LuckPerms",
           @"note": @"権限管理"},
@@ -213,7 +213,8 @@
         [self presentViewController:alert animated:YES completion:nil];
     } else if (indexPath.section == 1) {
         NSDictionary *q = self.quick[indexPath.row];
-        [self installFromModrinthSlug:q[@"slug"] title:q[@"title"]];
+        if (q[@"geysermc"]) [self installFromGeyserMC:q[@"geysermc"] title:q[@"title"]];
+        else [self installFromModrinthSlug:q[@"slug"] title:q[@"title"]];
     } else {
         NSDictionary *hit = self.searchHits[indexPath.row];
         [self installFromModrinthSlug:hit[@"slug"] title:hit[@"title"] ?: hit[@"slug"]];
@@ -428,6 +429,7 @@
     NSString *filename = file[@"filename"];
     NSString *url = file[@"url"];
     NSString *expectedSHA512 = file[@"hashes"][@"sha512"];
+    NSString *expectedSHA256 = file[@"hashes"][@"sha256"];
     if (!filename.length || !url.length) {
         self.busy = NO;
         [self setStatus:[NSString stringWithFormat:@"%@: ダウンロード情報が読めませんでした", title]];
@@ -446,9 +448,14 @@
             NSString *tmp = [dest stringByAppendingString:@".tmp"];
             BOOL ok = NO;
             if (!error && data.length && [data writeToFile:tmp atomically:YES]) {
-                if (!expectedSHA512.length ||
-                    [[strongSelf sha512OfFile:tmp]
-                        isEqualToString:expectedSHA512.lowercaseString]) {
+                BOOL hashOK = YES;
+                if (expectedSHA512.length)
+                    hashOK = [[strongSelf sha512OfFile:tmp]
+                        isEqualToString:expectedSHA512.lowercaseString];
+                else if (expectedSHA256.length)
+                    hashOK = [[strongSelf sha256OfFile:tmp]
+                        isEqualToString:expectedSHA256.lowercaseString];
+                if (hashOK) {
                     [NSFileManager.defaultManager removeItemAtPath:dest error:nil];
                     // Reinstalling also re-enables a disabled copy of the same jar.
                     [NSFileManager.defaultManager removeItemAtPath:
@@ -460,13 +467,113 @@
             NSLog(@"[MinecraftServer] plugin install %@: %@", filename, ok ? @"OK" : @"FAILED");
             [strongSelf setStatus:ok
                 ? [NSString stringWithFormat:
-                    @"%@（%@）をインストールしました（SHA-512検証済み）。%@次回起動時に反映されます",
+                    @"%@（%@）をインストールしました（ハッシュ検証済み）。%@次回起動時に反映されます",
                     filename, versionNumber,
                     confirmed ? @"" : @"注意: Paper対応バージョン未確認の最新版です。"]
                 : [NSString stringWithFormat:@"%@ のインストール失敗%@",
                     title, error ? [NSString stringWithFormat:@"（%@）",
                         error.localizedDescription] : @"（検証エラー）"]];
             [strongSelf reloadInstalled];
+        });
+    }] resume];
+}
+
+
+- (NSString *)sha256OfFile:(NSString *)path {
+    NSFileHandle *fh = [NSFileHandle fileHandleForReadingAtPath:path];
+    if (!fh) return nil;
+    CC_SHA256_CTX ctx;
+    CC_SHA256_Init(&ctx);
+    while (YES) {
+        NSData *chunk = [fh readDataOfLength:1 << 20];
+        if (!chunk.length) break;
+        CC_SHA256_Update(&ctx, chunk.bytes, (CC_LONG)chunk.length);
+    }
+    [fh closeFile];
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256_Final(digest, &ctx);
+    NSMutableString *hex = [NSMutableString string];
+    for (int i = 0; i < CC_SHA256_DIGEST_LENGTH; i++) [hex appendFormat:@"%02x", digest[i]];
+    return hex;
+}
+
+// Geyser/Floodgate spigot jars are not on Modrinth (Floodgate there is
+// Fabric/NeoForge only), so fetch the official GeyserMC download API and
+// verify the published SHA-256.
+- (void)installFromGeyserMC:(NSString *)project title:(NSString *)title {
+    if (self.busy) return;
+    self.busy = YES;
+    [self setStatus:[NSString stringWithFormat:@"%@ を公式GeyserMCから確認中…", title]];
+    NSString *base = [NSString stringWithFormat:
+        @"https://download.geysermc.org/v2/projects/%@", project];
+    __weak typeof(self) weakSelf = self;
+    [[NSURLSession.sharedSession dataTaskWithRequest:[self modrinthRequest:base]
+        completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        NSArray *versions = [json isKindOfClass:NSDictionary.class] ? json[@"versions"] : nil;
+        NSString *version = [versions isKindOfClass:NSArray.class] ? versions.lastObject : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            PluginManagerViewController *strongSelf = weakSelf;
+            if (!strongSelf) return;
+            if (!version.length) {
+                strongSelf.busy = NO;
+                [strongSelf setStatus:[NSString stringWithFormat:
+                    @"%@: 公式APIからバージョンが取得できませんでした", title]];
+                return;
+            }
+            [strongSelf fetchGeyserMCBuilds:base version:version title:title];
+        });
+    }] resume];
+}
+
+- (void)fetchGeyserMCBuilds:(NSString *)base version:(NSString *)version title:(NSString *)title {
+    NSString *url = [NSString stringWithFormat:@"%@/versions/%@", base, version];
+    __weak typeof(self) weakSelf = self;
+    [[NSURLSession.sharedSession dataTaskWithRequest:[self modrinthRequest:url]
+        completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        NSArray *builds = [json isKindOfClass:NSDictionary.class] ? json[@"builds"] : nil;
+        NSNumber *build = [builds isKindOfClass:NSArray.class] ? builds.lastObject : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            PluginManagerViewController *strongSelf = weakSelf;
+            if (!strongSelf) return;
+            if (!build) {
+                strongSelf.busy = NO;
+                [strongSelf setStatus:[NSString stringWithFormat:
+                    @"%@: 公式APIからビルドが取得できませんでした", title]];
+                return;
+            }
+            [strongSelf fetchGeyserMCDownload:base version:version build:build title:title];
+        });
+    }] resume];
+}
+
+- (void)fetchGeyserMCDownload:(NSString *)base version:(NSString *)version
+    build:(NSNumber *)build title:(NSString *)title {
+    NSString *url = [NSString stringWithFormat:@"%@/versions/%@/builds/%@", base, version, build];
+    __weak typeof(self) weakSelf = self;
+    [[NSURLSession.sharedSession dataTaskWithRequest:[self modrinthRequest:url]
+        completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        NSDictionary *dl = [json isKindOfClass:NSDictionary.class]
+            ? json[@"downloads"][@"spigot"] : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            PluginManagerViewController *strongSelf = weakSelf;
+            if (!strongSelf) return;
+            if (![dl isKindOfClass:NSDictionary.class] || !dl[@"name"]) {
+                strongSelf.busy = NO;
+                [strongSelf setStatus:[NSString stringWithFormat:
+                    @"%@: spigot版jarが公式APIにありませんでした", title]];
+                return;
+            }
+            NSDictionary *file = @{
+                @"filename": dl[@"name"],
+                @"url": [NSString stringWithFormat:@"%@/downloads/spigot", url],
+                @"hashes": @{@"sha256": dl[@"sha256"] ?: @""},
+            };
+            [strongSelf downloadPluginFile:file title:title
+                versionNumber:[NSString stringWithFormat:@"%@ (build %@)", version, build]
+                compatibilityConfirmed:YES];
         });
     }] resume];
 }
