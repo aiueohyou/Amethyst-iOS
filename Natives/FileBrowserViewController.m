@@ -668,8 +668,10 @@ static const long long kMaxEditableBytes = 8LL * 1024 * 1024;
 }
 
 - (BOOL)entryIsEditableText:(MCFileEntry *)entry {
-    if (entry.isDirectory || ![self isTextLikeName:entry.name]) return NO;
-    if (entry.name.pathExtension.length == 0 && entry.size >= 1024 * 1024) return NO;
+    if (entry.isDirectory) return NO;
+    // Any small non-binary file is editable (plugin configs use varied
+    // extensions); the NUL sniff below rejects real binaries.
+    if (![self isTextLikeName:entry.name] && entry.size >= 1024 * 1024) return NO;
     if (entry.size > kMaxEditableBytes) return NO;
     // Sniff for NUL bytes so a binary file with a text-ish name (or no
     // extension) is shared/deleted instead of mangled in the editor.
@@ -738,6 +740,14 @@ static const long long kMaxEditableBytes = 8LL * 1024 * 1024;
         alertControllerWithTitle:entry.name message:message
         preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf = self;
+    if ([self entryIsEditableText:entry]) {
+        [sheet addAction:[UIAlertAction actionWithTitle:@"編集"
+            style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+                MCTextEditorViewController *vc = [[MCTextEditorViewController alloc]
+                    initWithPath:entry.path];
+                [weakSelf.navigationController pushViewController:vc animated:YES];
+            }]];
+    }
     [sheet addAction:[UIAlertAction actionWithTitle:@"共有"
         style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
             [weakSelf shareEntry:entry sourceView:sourceView];
